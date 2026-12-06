@@ -8,3 +8,4 @@ __pycache__/
 # Golden-set voice recordings stay local
 testdata/takes/
 .cpm-cache/
+.claude/worktrees/
