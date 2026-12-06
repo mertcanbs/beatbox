@@ -66,7 +66,7 @@ Two entry points keep the UI instant:
 
 | Position | Timing | Notes | Assignment |
 |---|---|---|---|
-| Literal | As performed | One note per sound, performed dynamics | Voice and profile only |
+| Literal | As performed | One note per sound, performed dynamics | Voice and profile lead; context breaks ties |
 | Middle | Snapped to grid | Double triggers removed, dynamics evened | Context prior weighs in |
 | Produced | Snapped, loop trimmed to whole bars | Implied layers added (steady hats under kick and snare), fills tidied, ghost notes | Context prior dominates |
 
@@ -91,6 +91,8 @@ Notes use the General MIDI drum map, which virtually every drum instrument reads
 - **Standalone**: virtual MIDI port plus the same drag and drop.
 
 The plugin is an audio effect: insert it on the track that carries the mic or the recorded voice.
+
+A small synthesised audition kit (generated in code, no sample files, can be switched off) lets the pattern be heard before it is dragged anywhere. It is a preview, not a sound source.
 
 ## Technology
 
@@ -126,7 +128,7 @@ Boundaries:
 
 ## Quality
 
-- **Golden set**: real takes with the intended drum per sound, recorded with `tools/take-recorder`.
+- **Golden set**: real takes with the intended drum per sound, recorded with `tools/take-recorder`. The recordings stay local (gitignored); CI never needs them.
 - **Metrics** from `tools/eval`: onset F1, per-sound drum accuracy, tempo error. Tracked on every engine change.
 - **Synthetic tests** for each stage, so regressions are caught without audio files.
 
@@ -142,8 +144,3 @@ Boundaries:
 - Learned pattern prior (replaces the prior tables).
 - Opt-in export of takes with corrections: the paired dataset an end-to-end model would need.
 - Windows release. Live trigger mode. Other metres.
-
-## Open
-
-- Built-in audition kit (synthesised, no sample files) — proposed, not confirmed.
-- Whether golden-set recordings are committed to the public repo.
