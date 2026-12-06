@@ -7,3 +7,4 @@ __pycache__/
 .vscode/
 # Golden-set voice recordings stay local
 testdata/takes/
+.cpm-cache/
