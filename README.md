@@ -27,3 +27,7 @@ docs/      design
 ```
 
 Licence: AGPL-3.0.
+
+## Attribution
+
+The context prior's tables (`core/src/prior/prior_tables.h`) are derived from the [Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove) v1.0.0, made available by Google LLC under the [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/) licence. The tables are statistics computed from the dataset's MIDI files (drum pitches mapped onto Beatbox's nine drums); the dataset itself is not redistributed. Paper: Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck, David Bamman. *Learning to Groove with Inverse Sequence Transformations*. International Conference on Machine Learning (ICML), 2019.
