@@ -95,7 +95,7 @@ std::vector<std::uint8_t> toMidiFile(const Pattern& pattern) {
 
     std::vector<std::uint8_t> out;
     out.reserve(22 + 30 + events.size() * 8 + 4);
-    out.insert(out.end(), {'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, std::uint8_t(kPpq >> 8), std::uint8_t(kPpq)});
+    out.insert(out.end(), {'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, kPpq >> 8, kPpq & 0xFF});
     out.insert(out.end(), {'M', 'T', 'r', 'k', 0, 0, 0, 0});
     const size_t trackStart = out.size();
     out.insert(out.end(), {0, 0xFF, 0x03, 7, 'B', 'e', 'a', 't', 'b', 'o', 'x'});
