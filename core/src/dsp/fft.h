@@ -13,7 +13,7 @@ namespace beatbox {
 class Fft {
 public:
     // size must be valid: a multiple of 32 whose other factors are 2, 3 and 5. Any power of two >= 32 is valid.
-    explicit Fft(int size);
+    explicit Fft(int fftSize);
     Fft(Fft&&) noexcept;
     Fft& operator=(Fft&&) noexcept;
     ~Fft();
@@ -21,7 +21,7 @@ public:
     int size() const noexcept { return n; }
     int bins() const noexcept { return n / 2 + 1; }
 
-    static bool isValidSize(int size) noexcept;
+    static bool isValidSize(int fftSize) noexcept;
     static int nextValidSize(int minimum) noexcept; // smallest valid size >= minimum
 
     // in: size() samples. out: bins() values, unscaled.

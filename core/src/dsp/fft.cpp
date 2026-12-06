@@ -25,22 +25,22 @@ float* alignedFloats(int count) {
 void Fft::AlignedFree::operator()(float* p) const noexcept { pffft_aligned_free(p); }
 void Fft::SetupFree::operator()(PFFFT_Setup* p) const noexcept { pffft_destroy_setup(p); }
 
-Fft::Fft(int size) : n(size) {
-    if (!isValidSize(size))
+Fft::Fft(int fftSize) : n(fftSize) {
+    if (!isValidSize(fftSize))
         throw std::invalid_argument("Fft: invalid size");
-    setup.reset(pffft_new_setup(size, PFFFT_REAL));
+    setup.reset(pffft_new_setup(fftSize, PFFFT_REAL));
     if (!setup)
         throw std::invalid_argument("Fft: invalid size");
-    buffer.reset(alignedFloats(size));
-    spec.reset(alignedFloats(size));
-    work.reset(alignedFloats(size));
+    buffer.reset(alignedFloats(fftSize));
+    spec.reset(alignedFloats(fftSize));
+    work.reset(alignedFloats(fftSize));
 }
 
 Fft::Fft(Fft&&) noexcept = default;
 Fft& Fft::operator=(Fft&&) noexcept = default;
 Fft::~Fft() = default;
 
-bool Fft::isValidSize(int size) noexcept { return size >= 32 && pffft_is_valid_size(size, PFFFT_REAL) != 0; }
+bool Fft::isValidSize(int fftSize) noexcept { return fftSize >= 32 && pffft_is_valid_size(fftSize, PFFFT_REAL) != 0; }
 
 int Fft::nextValidSize(int minimum) noexcept {
     return minimum <= 32 ? 32 : pffft_nearest_transform_size(minimum, PFFFT_REAL, 1);
