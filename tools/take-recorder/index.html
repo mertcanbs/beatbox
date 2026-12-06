@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Take recorder</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f4f0; --fg: #1c1c1a; --muted: #6d6c67; --card: #ffffff; --line: #dddbd4;
+    --accent: #e5484d; --ok: #2f8f5b; --warn: #b7791f; --chip: #eeece6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #141413; --fg: #eeede9; --muted: #9b9a94; --card: #1e1e1c; --line: #34332f; --chip: #2a2927; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font-size: 22px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 32px 0 10px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 14px; }
+  ul.tips { margin: 8px 0 0; padding-left: 18px; color: var(--muted); }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { border: 1px solid var(--line); background: var(--chip); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button:hover { filter: brightness(.96); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+  input[type=text], input[type=number], textarea, select {
+    width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px;
+  }
+  textarea { resize: vertical; min-height: 60px; }
+  label { display: block; font-weight: 600; margin: 14px 0 4px; }
+  label small { font-weight: 400; color: var(--muted); }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  #rec { width: 76px; height: 76px; border-radius: 50%; border: 3px solid var(--line); background: var(--card); padding: 0; flex: none; display: grid; place-items: center; }
+  #rec i { display: block; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); transition: all .12s; }
+  #rec.on { border-color: var(--accent); }
+  #rec.on i { width: 26px; height: 26px; border-radius: 6px; }
+  #clock { font: 600 26px/1 ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+  #meter { height: 8px; background: var(--chip); border-radius: 4px; overflow: hidden; margin-top: 10px; }
+  #meter b { display: block; height: 100%; width: 0; background: var(--ok); }
+  #meter b.hot { background: var(--accent); }
+  canvas { width: 100%; height: 90px; display: block; background: var(--bg); border-radius: 8px; }
+  audio { width: 100%; margin-top: 10px; }
+  .pad { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .pad button { padding: 4px 10px; }
+  .pad button span { color: var(--muted); font-size: 12px; margin-left: 4px; }
+  #msg { margin-top: 10px; min-height: 1.5em; }
+  #msg.warn { color: var(--warn); } #msg.err { color: var(--accent); }
+  .take { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .take:first-child { border-top: 0; }
+  .take code { font: 13px ui-monospace, Menlo, monospace; word-break: break-word; }
+  .take .id { font-weight: 600; white-space: nowrap; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Take recorder</h1>
+    <span class="muted" id="count"></span>
+  </header>
+  <p class="muted">Golden test set for the engine. Aim for 10–20 short takes.</p>
+  <ul class="tips">
+    <li>Vocalise the way you naturally would. Don't perform for the machine.</li>
+    <li>Vary it: tempos, grooves, fills, rolls, toms, sparse and busy.</li>
+    <li>Use the mic you would really use. One phrase per take, a few seconds each.</li>
+  </ul>
+
+  <div class="card">
+    <div class="row">
+      <button id="rec" title="Record / stop (Space)" aria-label="Record"><i></i></button>
+      <div class="grow">
+        <div class="row">
+          <span id="clock">0:00.0</span>
+          <span class="muted" id="state">Press the button or Space</span>
+        </div>
+        <div id="meter"><b></b></div>
+      </div>
+    </div>
+    <label for="mic">Microphone</label>
+    <select id="mic"><option value="">Default (asked on first record)</option></select>
+  </div>
+
+  <div class="card" id="review" hidden>
+    <div class="row" style="justify-content: space-between">
+      <strong id="reviewTitle">New take</strong>
+      <span class="muted" id="reviewInfo"></span>
+    </div>
+    <canvas id="wave" width="1360" height="180"></canvas>
+    <audio id="player" controls></audio>
+
+    <label for="hits">What each sound meant <small>one token per sound, in order</small></label>
+    <input type="text" id="hits" placeholder="K H S H K K S H" autocomplete="off" spellcheck="false">
+    <div class="pad" id="pad"></div>
+
+    <label for="said">What you said <small>optional, spelled however feels right</small></label>
+    <input type="text" id="said" placeholder="bom ts ka ts bom bom ka ts" autocomplete="off" spellcheck="false">
+
+    <label for="notes">What you imagined beyond the sounds <small>optional</small></label>
+    <textarea id="notes" placeholder="Steady 8th hats throughout, laid-back hip-hop feel, last bar is a fill…"></textarea>
+
+    <label for="bpm">Tempo in mind <small>optional, bpm</small></label>
+    <input type="number" id="bpm" min="30" max="300" step="1" style="max-width: 120px">
+
+    <div id="msg"></div>
+    <div class="row" style="margin-top: 8px">
+      <button class="primary" id="save">Save take</button>
+      <button id="discard">Discard</button>
+    </div>
+  </div>
+
+  <h2>Saved takes</h2>
+  <div class="card" id="list"><span class="muted">None yet.</span></div>
+</main>
+
+<script>
+const TOKENS = [['K', 'kick'], ['S', 'snare'], ['R', 'rim'], ['H', 'closed hat'], ['O', 'open hat'],
+                ['T1', 'high tom'], ['T2', 'mid tom'], ['T3', 'low tom'], ['C', 'crash']];
+const MAX_SECONDS = 60;
+const $ = id => document.getElementById(id);
+
+const WORKLET = `
+class Rec extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.on = false;
+    this.port.onmessage = e => { this.on = e.data; if (!this.on) this.port.postMessage(null); };
+  }
+  process(inputs) {
+    const ch = inputs[0][0];
+    if (this.on && ch) this.port.postMessage(ch.slice());
+    return true;
+  }
+}
+registerProcessor('rec', Rec);`;
+
+let ctx, stream, source, node, analyser, meterData;
+let chunks = [], recording = false, startedAt = 0, clockTimer = 0;
+let current = null;   // { id, blob } — id is null until the audio is stored
+let playerUrl = null;
+
+async function openMic(deviceId) {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    deviceId: deviceId ? { exact: deviceId } : undefined,
+    // Browser voice processing smears transients; we want the raw signal.
+    echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1,
+  } });
+  if (!ctx) {
+    ctx = new AudioContext();
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+    node = new AudioWorkletNode(ctx, 'rec', { channelCount: 1, channelCountMode: 'explicit' });
+    node.port.onmessage = e => e.data ? chunks.push(e.data) : finishRecording();
+    node.connect(ctx.destination);   // keeps the node pulled; it outputs silence
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 1024;
+    meterData = new Float32Array(analyser.fftSize);
+    requestAnimationFrame(drawMeter);
+  }
+  await ctx.resume();
+  if (source) source.disconnect();
+  source = ctx.createMediaStreamSource(stream);
+  source.connect(node);
+  source.connect(analyser);
+  await listMics();
+}
+
+async function listMics() {
+  const active = stream.getAudioTracks()[0].getSettings().deviceId;
+  const mics = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput');
+  $('mic').replaceChildren(...mics.map(d => new Option(d.label || 'Microphone', d.deviceId, false, d.deviceId === active)));
+}
+
+function drawMeter() {
+  analyser.getFloatTimeDomainData(meterData);
+  let peak = 0;
+  for (const s of meterData) peak = Math.max(peak, Math.abs(s));
+  const bar = $('meter').firstElementChild;
+  bar.style.width = Math.min(100, peak * 100) + '%';
+  bar.classList.toggle('hot', peak > 0.95);
+  requestAnimationFrame(drawMeter);
+}
+
+async function toggleRecording() {
+  if (recording) return stopRecording();
+  try {
+    if (!stream) await openMic($('mic').value);
+  } catch (err) {
+    return setState('Microphone unavailable: ' + err.message);
+  }
+  chunks = [];
+  recording = true;
+  startedAt = performance.now();
+  node.port.postMessage(true);
+  $('rec').classList.add('on');
+  setState('Recording… press again to stop');
+  clockTimer = setInterval(() => {
+    const t = (performance.now() - startedAt) / 1000;
+    $('clock').textContent = formatTime(t);
+    if (t >= MAX_SECONDS) stopRecording();
+  }, 50);
+}
+
+function stopRecording() {
+  if (!recording) return;
+  recording = false;
+  clearInterval(clockTimer);
+  $('rec').classList.remove('on');
+  node.port.postMessage(false);   // the worklet answers with null once it has flushed
+}
+
+function finishRecording() {
+  const length = chunks.reduce((n, c) => n + c.length, 0);
+  const samples = new Float32Array(length);
+  let offset = 0;
+  for (const c of chunks) { samples.set(c, offset); offset += c.length; }
+  chunks = [];
+  if (length < ctx.sampleRate * 0.3) return setState('Too short, try again');
+
+  let peak = 0;
+  for (const s of samples) peak = Math.max(peak, Math.abs(s));
+  current = { id: null, blob: encodeWav(samples, ctx.sampleRate) };
+  showReview('New take', `${formatTime(length / ctx.sampleRate)} · ${ctx.sampleRate} Hz`, samples, {});
+  if (peak >= 0.99) setMsg('Clipped. Back off the mic a little and re-record.', 'warn');
+  else if (peak < 0.05) setMsg('Very quiet. Move closer or raise the input level and re-record.', 'warn');
+  setState('Label it and save, or record again to replace');
+}
+
+function encodeWav(samples, rate) {
+  const dataBytes = samples.length * 3, pad = dataBytes & 1;
+  const view = new DataView(new ArrayBuffer(44 + dataBytes + pad));
+  const text = (at, s) => { for (let i = 0; i < s.length; i++) view.setUint8(at + i, s.charCodeAt(i)); };
+  text(0, 'RIFF'); view.setUint32(4, 36 + dataBytes + pad, true); text(8, 'WAVE');
+  text(12, 'fmt '); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true);            // PCM, mono
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 3, true);
+  view.setUint16(32, 3, true); view.setUint16(34, 24, true);           // 24-bit
+  text(36, 'data'); view.setUint32(40, dataBytes, true);
+  for (let i = 0, at = 44; i < samples.length; i++, at += 3) {
+    const s = Math.round(Math.max(-1, Math.min(1, samples[i])) * 8388607);
+    view.setUint8(at, s & 255); view.setUint8(at + 1, (s >> 8) & 255); view.setUint8(at + 2, (s >> 16) & 255);
+  }
+  return new Blob([view.buffer], { type: 'audio/wav' });
+}
+
+function drawWave(samples) {
+  const canvas = $('wave'), g = canvas.getContext('2d'), { width, height } = canvas;
+  g.clearRect(0, 0, width, height);
+  g.fillStyle = getComputedStyle(document.body).color;
+  const step = samples.length / width, mid = height / 2;
+  for (let x = 0; x < width; x++) {
+    let lo = 0, hi = 0;
+    for (let i = Math.floor(x * step), end = Math.floor((x + 1) * step); i < end; i++) {
+      if (samples[i] < lo) lo = samples[i]; else if (samples[i] > hi) hi = samples[i];
+    }
+    g.fillRect(x, mid - hi * mid, 1, Math.max(1, (hi - lo) * mid));
+  }
+}
+
+function showReview(title, info, samples, meta) {
+  $('reviewTitle').textContent = title;
+  $('reviewInfo').textContent = info;
+  drawWave(samples);
+  if (playerUrl) URL.revokeObjectURL(playerUrl);
+  playerUrl = URL.createObjectURL(current.blob);
+  $('player').src = playerUrl;
+  $('hits').value = (meta.hits || []).join(' ');
+  $('said').value = meta.said || '';
+  $('notes').value = meta.notes || '';
+  $('bpm').value = meta.bpm ?? '';
+  setMsg('');
+  $('review').hidden = false;
+  $('hits').focus();
+}
+
+function closeReview() {
+  current = null;
+  $('player').removeAttribute('src');
+  $('review').hidden = true;
+  setState('Press the button or Space');
+  $('clock').textContent = formatTime(0);
+}
+
+async function save() {
+  const hits = $('hits').value.trim().split(/\s+/).filter(Boolean);
+  if (!hits.length) return setMsg('Add what each sound meant before saving.', 'err');
+  const meta = { hits, said: $('said').value.trim(), notes: $('notes').value.trim(),
+                 bpm: $('bpm').value ? Number($('bpm').value) : null };
+  $('save').disabled = true;
+  try {
+    if (!current.id) {
+      const stored = await api('POST', '/api/takes', current.blob);
+      current.id = stored.id;
+      meta.mic = stream ? stream.getAudioTracks()[0].label : '';
+    }
+    await api('PUT', '/api/takes/' + current.id, JSON.stringify(meta));
+    closeReview();
+    await refresh();
+  } catch (err) {
+    setMsg('Could not save: ' + err.message, 'err');
+  } finally {
+    $('save').disabled = false;
+  }
+}
+
+async function api(method, url, body) {
+  const res = await fetch(url, { method, body });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+async function fetchWav(id) {
+  const res = await fetch(`/takes/${id}.wav`);
+  if (!res.ok) throw new Error('audio missing');
+  return res.blob();
+}
+
+async function edit(meta) {
+  const blob = await fetchWav(meta.id);
+  const decoder = ctx || new AudioContext();
+  const audio = await decoder.decodeAudioData(await blob.arrayBuffer());
+  if (!ctx) decoder.close();
+  current = { id: meta.id, blob };
+  showReview('Editing ' + meta.id, `${formatTime(meta.durationSec || audio.duration)} · ${audio.sampleRate} Hz`,
+             audio.getChannelData(0), meta);
+  $('review').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+async function refresh() {
+  const takes = await api('GET', '/api/takes');
+  $('count').textContent = takes.length === 1 ? '1 take' : takes.length + ' takes';
+  if (!takes.length) {
+    const empty = document.createElement('span');
+    empty.className = 'muted';
+    empty.textContent = 'None yet.';
+    return $('list').replaceChildren(empty);
+  }
+  $('list').replaceChildren(...takes.map(meta => {
+    const row = document.createElement('div');
+    row.className = 'take';
+    const id = document.createElement('span');
+    id.className = 'id';
+    id.textContent = meta.id.replace('take-', '#');
+    const body = document.createElement('div');
+    body.className = 'grow';
+    const hits = document.createElement('code');
+    hits.textContent = (meta.hits || []).join(' ') || '(unlabelled)';
+    const sub = document.createElement('div');
+    sub.className = 'muted';
+    sub.textContent = [formatTime(meta.durationSec || 0), meta.said, meta.notes].filter(Boolean).join(' · ');
+    body.append(hits, sub);
+    row.append(id, body,
+      button('Play', async () => { new Audio(URL.createObjectURL(await fetchWav(meta.id))).play(); }),
+      button('Edit', () => edit(meta)),
+      button('Delete', async () => {
+        if (!confirm(`Delete ${meta.id}?`)) return;
+        await api('DELETE', '/api/takes/' + meta.id);
+        if (current && current.id === meta.id) closeReview();
+        refresh();
+      }));
+    return row;
+  }));
+}
+
+function button(label, onClick) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = onClick;
+  return b;
+}
+
+function formatTime(seconds) {
+  return Math.floor(seconds / 60) + ':' + (seconds % 60).toFixed(1).padStart(4, '0');
+}
+function setState(text) { $('state').textContent = text; }
+function setMsg(text, kind = '') { $('msg').textContent = text; $('msg').className = kind; }
+
+function editHits(change) {
+  const tokens = $('hits').value.trim().split(/\s+/).filter(Boolean);
+  change(tokens);
+  $('hits').value = tokens.join(' ') + (tokens.length ? ' ' : '');
+  $('hits').focus();
+}
+
+$('pad').append(
+  ...TOKENS.map(([code, name]) => {
+    const b = button(code, () => editHits(t => t.push(code)));
+    const hint = document.createElement('span');
+    hint.textContent = name;
+    b.append(hint);
+    return b;
+  }),
+  Object.assign(button('~', () => editHits(t => { if (t.length && !t.at(-1).endsWith('~')) t[t.length - 1] += '~'; })),
+                { title: 'Mark the last sound as a roll, e.g. S~' }),
+  Object.assign(button('⌫', () => editHits(t => t.pop())), { title: 'Remove the last token' }));
+
+$('rec').onclick = toggleRecording;
+$('save').onclick = save;
+$('discard').onclick = closeReview;
+$('mic').onchange = () => { if (stream && !recording) openMic($('mic').value).catch(err => setState(err.message)); };
+document.addEventListener('keydown', e => {
+  const typing = /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(document.activeElement.tagName);
+  if (e.code === 'Space' && !typing) { e.preventDefault(); toggleRecording(); }
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && current) save();
+});
+refresh();
+</script>
+</body>
+</html>

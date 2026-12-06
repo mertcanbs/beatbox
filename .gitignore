@@ -1,0 +1,9 @@
+build/
+build-*/
+.DS_Store
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+# Golden-set voice recordings stay local
+testdata/takes/
