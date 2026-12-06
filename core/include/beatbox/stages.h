@@ -44,15 +44,17 @@ inline constexpr int kStepsPerBar = 16;
 // Where one voice sits in the bar, input to the context prior.
 struct VoiceContext {
     std::array<float, kStepsPerBar> steps{}; // hits per 16th-note step of the bar, summed over bars
-    float hitsPerBar = 0;
-    float fillShare = 0; // share of hits in the final half bar of the pattern
+    float hitsPerBar = 0;                    // sum of steps / bars of the pattern
+    float fillShare = 0;                     // share of hits in the final half bar of the pattern
 };
 
 class ContextPrior {
 public:
     virtual ~ContextPrior() = default;
-    virtual float voiceScore(Drum drum, const VoiceContext& context) const = 0; // log-likelihood, finite
-    virtual float pairScore(Drum a, Drum b) const = 0; // log-likelihood of two voices coexisting, finite, symmetric
+    // log P(drum | context) from where the voice hits, finite, <= 0; exp sums to 1 over drums.
+    virtual float voiceScore(Drum drum, const VoiceContext& context) const = 0;
+    // log P(a, b) / (P(a) P(b)) of two voices coexisting in a pattern, finite, symmetric; 0 = independent.
+    virtual float pairScore(Drum a, Drum b) const = 0;
 };
 
 class Interpreter {
