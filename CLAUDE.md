@@ -1,0 +1,54 @@
+# Beatbox
+
+Voice sketch in, drum MIDI out. Read `docs/DESIGN.md` before changing anything.
+
+## Build and test
+
+```sh
+# Core only: fast path, never fetches JUCE. Use this for any core or test work.
+cmake -S . -B build-core -G Ninja -DBEATBOX_BUILD_PLUGIN=OFF
+cmake --build build-core
+ctest --test-dir build-core --output-on-failure
+
+# Everything: VST3, AU (macOS), Standalone, tests
+cmake -S . -B build -G Ninja
+cmake --build build
+ctest --test-dir build --output-on-failure
+cmake --build build --target pluginval   # downloads pluginval into build/pluginval on first use, strictness 5 on the VST3
+```
+
+- Options, all ON by default: `BEATBOX_BUILD_PLUGIN`, `BEATBOX_BUILD_TESTS`, `BEATBOX_BUILD_TOOLS`. `BEATBOX_WARNINGS_AS_ERRORS` is OFF locally, ON in CI; build with it before pushing.
+- Artefacts: `build/plugin/Beatbox_artefacts/<config>/{VST3,AU,Standalone}`. Plugins are not copied into system folders.
+- Run one test: `build-core/tests/beatbox_core_tests "<test name or [tag]>"`.
+- CI (`.github/workflows/ci.yml`): macOS and Windows build Release and run CTest; macOS also runs pluginval. Windows builds VST3 and Standalone only.
+
+## Dependencies
+
+- Pinned in `cmake/dependencies.cmake` only (JUCE, Catch2), via the vendored `cmake/CPM.cmake`. CI keys its cache on that file. pluginval's version is in `plugin/CMakeLists.txt`.
+- Sources download once per machine into `CPM_SOURCE_CACHE` (env var; default `~/.cache/CPM`, `%LOCALAPPDATA%/CPM` on Windows). CPM locks each package while downloading, so worktrees can configure at the same time. Dependency builds stay in each build tree.
+- Worktrees: nothing to set; the shared cache is the default. Do not share `FETCHCONTENT_BASE_DIR` between worktrees: it shares build directories too and races.
+- A download interrupted mid-way leaves a broken cache entry: delete `<cache>/<package>/<hash>` and reconfigure.
+
+## Layout
+
+- `core/`: static library `beatbox_core`. Public headers in `core/include/beatbox/`, sources in `core/src/<stage>/`.
+- `plugin/`: JUCE shell, target `Beatbox`. Subfolders `processor/`, `worker/`, `ui/`, `preview/`; includes are relative to `plugin/` (`#include "ui/editor.h"`).
+- `tests/`: Catch2 v3, target `beatbox_core_tests`; includes are relative to `tests/` (`#include "support/…"`).
+- `tools/`: any subfolder with a `CMakeLists.txt` joins the build on its own.
+- Sources are globbed (`CONFIGURE_DEPENDS`) in `core/`, `plugin/` and `tests/`: add files, do not edit CMake lists to register them.
+- Files are `snake_case`; types `PascalCase`; functions and variables `camelCase`; constants `kName`; namespace `beatbox`.
+- `.clang-format`: 4 spaces, 120 columns.
+
+## Boundaries
+
+- `core` has no JUCE, no file or device I/O, no threads. Same input, same output.
+- `plugin` owns threads and I/O. The audio thread never allocates, locks, or runs analysis.
+- The UI reads and writes through one narrow processor interface; it never touches the core.
+- Each core stage is an interface with one implementation, so a learned model can replace a stage without touching its neighbours.
+
+## Conventions
+
+- One PR per issue, body contains `Closes #N`. Terse commit messages. No AI attribution or co-author lines.
+- Comments only where code is obscure. No banner or section comments.
+- Performance matters everywhere; the audio thread never allocates, locks, or does I/O.
+- Follow existing patterns before inventing new ones.
