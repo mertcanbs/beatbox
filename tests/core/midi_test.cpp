@@ -51,13 +51,13 @@ Smf parse(const std::vector<std::uint8_t>& f) {
     };
     const auto vlq = [&] {
         std::uint32_t v = 0;
-        for (int i = 0; i < 4; ++i) {
-            const std::uint8_t b = byte();
+        int n = 0;
+        std::uint8_t b = 0x80;
+        while (b & 0x80) {
+            REQUIRE(++n <= 4);
+            b = byte();
             v = v << 7 | (b & 0x7Fu);
-            if (!(b & 0x80))
-                return v;
         }
-        FAIL("variable-length quantity longer than 4 bytes");
         return v;
     };
     const auto tag = [&](const char* id) {
