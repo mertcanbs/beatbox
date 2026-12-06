@@ -33,3 +33,24 @@ macro(beatbox_add_catch2)
         OPTIONS "CATCH_INSTALL_DOCS OFF" "CATCH_INSTALL_EXTRAS OFF")
     list(APPEND CMAKE_MODULE_PATH ${Catch2_SOURCE_DIR}/extras)
 endmacro()
+
+# Single-precision FFT only, built from its sources: its own CMakeLists adds benchmarks, tests and -march options.
+macro(beatbox_add_pffft)
+    CPMAddPackage(
+        NAME pffft
+        VERSION 1.3.2
+        URL https://github.com/marton78/pffft/archive/refs/tags/v1.3.2.tar.gz
+        URL_HASH SHA256=e7e95e930fcaaeeef3c70d23f4d280fcbdd3767c7a2fdb6a7c8ef27157d13ae9
+        DOWNLOAD_ONLY YES)
+    if(NOT TARGET pffft)
+        add_library(pffft STATIC ${pffft_SOURCE_DIR}/src/pffft.c ${pffft_SOURCE_DIR}/src/pffft_common.c)
+        target_include_directories(pffft SYSTEM
+            PUBLIC ${pffft_SOURCE_DIR}/include
+            PRIVATE ${pffft_SOURCE_DIR}/include/pffft ${pffft_SOURCE_DIR}/src)
+        target_compile_definitions(pffft PUBLIC PFFFT_STATIC_DEFINE PRIVATE _USE_MATH_DEFINES)
+        set_target_properties(pffft PROPERTIES POSITION_INDEPENDENT_CODE ON)
+        if(UNIX AND NOT APPLE)
+            target_link_libraries(pffft PRIVATE m)
+        endif()
+    endif()
+endmacro()

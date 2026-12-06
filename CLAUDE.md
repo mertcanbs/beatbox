@@ -24,16 +24,18 @@ cmake --build build --target pluginval   # downloads pluginval into build/plugin
 
 ## Dependencies
 
-- Pinned in `cmake/dependencies.cmake` only (JUCE, Catch2), via the vendored `cmake/CPM.cmake`. CI keys its cache on that file. pluginval's version is in `plugin/CMakeLists.txt`.
+- Pinned in `cmake/dependencies.cmake` only (JUCE, Catch2, pffft), via the vendored `cmake/CPM.cmake`. CI keys its cache on that file. pluginval's version is in `plugin/CMakeLists.txt`.
 - Sources download once per machine into `CPM_SOURCE_CACHE` (env var; default `~/.cache/CPM`, `%LOCALAPPDATA%/CPM` on Windows). CPM locks each package while downloading, so worktrees can configure at the same time. Dependency builds stay in each build tree.
 - Worktrees: nothing to set; the shared cache is the default. Do not share `FETCHCONTENT_BASE_DIR` between worktrees: it shares build directories too and races.
 - A download interrupted mid-way leaves a broken cache entry: delete `<cache>/<package>/<hash>` and reconfigure.
 
 ## Layout
 
-- `core/`: static library `beatbox_core`. Public headers in `core/include/beatbox/`, sources in `core/src/<stage>/`.
+- `core/`: static library `beatbox_core`. Public headers in `core/include/beatbox/` (`types.h`, `stages.h`, `profile.h`, `engine.h`, `midi.h`), sources in `core/src/<stage>/`.
+  - Each stage directory owns its implementation: `<stage>/<name>.h` declares the stage's `<Interface>Config` and `make<Interface>(const <Interface>Config&)`; the `.cpp` defines that and the default `make<Interface>()` declared in `stages.h`. Replacing a stage touches only its directory.
+  - `core/src/dsp/`: private helpers (`Fft`, `stft`, `hann`, `resample`, dB). Include as `"dsp/fft.h"`.
 - `plugin/`: JUCE shell, target `Beatbox`. Subfolders `processor/`, `worker/`, `ui/`, `preview/`; includes are relative to `plugin/` (`#include "ui/editor.h"`).
-- `tests/`: Catch2 v3, target `beatbox_core_tests`; includes are relative to `tests/` (`#include "support/…"`).
+- `tests/`: Catch2 v3, target `beatbox_core_tests`; includes are relative to `tests/` (`#include "support/signals.h"`) or to `core/src/` (`#include "segment/segmenter.h"`). `support/signals.h` has the synthetic sounds and `TakeBuilder`.
 - `tools/`: any subfolder with a `CMakeLists.txt` joins the build on its own.
 - Sources are globbed (`CONFIGURE_DEPENDS`) in `core/`, `plugin/` and `tests/`: add files, do not edit CMake lists to register them.
 - Files are `snake_case`; types `PascalCase`; functions and variables `camelCase`; constants `kName`; namespace `beatbox`.
