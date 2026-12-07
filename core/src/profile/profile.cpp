@@ -99,7 +99,7 @@ void Profile::learn(const Descriptor& voice, Drum drum, float weight) {
 
 std::array<float, kDrumCount> Profile::match(const Descriptor& voice) const {
     std::array<float, kDrumCount> evidence{};
-    if (!impl)
+    if (!impl || !isFinite(voice))
         return evidence;
     for (const auto& e : impl->entries)
         evidence[static_cast<size_t>(e.drum)] += e.weight * kernel(distance(voice, e.voice));

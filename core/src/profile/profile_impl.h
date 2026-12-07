@@ -8,11 +8,12 @@
 
 namespace beatbox {
 
-// distance() convention: renditions of one sound < 0.2, different sounds > 1.0.
-inline constexpr float kKernelRadius = 0.8f; // match and conflict reach; beyond it a sound is unrelated
+// Measured distance(): one syllable p90 0.17 (0.32 with ~20% pitch drift); neighbouring syllables from 0.3, mostly
+// 0.75..1.5. The kernel fades out before neighbours, and a correction erases only what is likely the same sound.
+inline constexpr float kKernelRadius = 0.6f; // match and conflict reach: 0.17 -> 0.85, 0.32 -> 0.51, 0.5 -> 0.09
 inline constexpr float kMergeRadius = 0.2f;  // a same-drum entry this close absorbs the new evidence
 inline constexpr float kSaturation = 0.5f;   // affinity = 1 - exp(-evidence / kSaturation): 1.0 -> 0.86, 0.25 -> 0.39
-inline constexpr float kConflict = 2.0f;     // a weight-1 correction erases other drums' entries within ~0.45
+inline constexpr float kConflict = 2.0f;     // a weight-1 correction erases other drums' entries within ~0.32
 inline constexpr float kMaxWeight = 4.0f;    // per entry
 inline constexpr float kMinWeight = 0.01f;   // below this an entry is dropped
 inline constexpr std::size_t kMaxEntries = 256;
