@@ -3,6 +3,7 @@
 #include "preview/preview_kit.h"
 #include "processor/audition.h"
 #include "processor/capture.h"
+#include "processor/profile_store.h"
 #include "processor/rt_handoff.h"
 #include "processor/saved.h"
 #include "processor/sequencer.h"
@@ -20,7 +21,6 @@
 namespace beatbox {
 
 class Engine;
-class Profile;
 
 // The one interface the UI talks to: record or import a take, change how it is arranged, read the result.
 //
@@ -41,6 +41,12 @@ class Profile;
 // - No audio (no device, a stopped stream): a stop that the audio thread has not seen within kStallTimeout returns the
 //   session to Empty or Ready; a take it had begun is collected when audio flows again.
 // - `mutex` guards the fields under it between the message and worker threads; the audio thread never takes it.
+// - Profile (processor/profile_store.h): the worker reads the file when a take is analysed (again only if it changed on
+//   disk) and arranges that take with it from then on, so a lesson never moves the lanes of the take it came from. It
+//   writes the take's lessons, at most one per voice: the user's reassignment at weight 1, else the drum the last MIDI
+//   export showed at 0.25 (quiet approval). A changed lesson takes the earlier one back (Profile::unlearn). A pin (a
+//   restored project's saved drum) fixes a lane like a reassignment but is no lesson. Lessons are written when the
+//   worker next runs, before a new take is analysed, and on destruction.
 // - Snapshots are immutable and shared. Whichever non-audio thread drops the last reference frees one.
 // A change message (on the message thread) follows every state or snapshot change. inputLevel(), recordedSeconds() and
 // playhead() are atomics, cheap to poll from a timer (a live waveform is inputLevel() polled over time).
@@ -58,7 +64,8 @@ public:
 
     // Re-arrange the current take; rapid changes coalesce and the latest wins. A new take resets both.
     void setTempoShift(int shift);           // -1 half, 0 as found, +1 double
-    void setVoiceDrum(int voice, Drum drum); // lane reassignment
+    void setVoiceDrum(int voice, Drum drum); // lane reassignment; teaches the profile
+    void forgetProfile();                    // "Forget my sounds": clears the profile file for every instance
 
     void auditionVoice(int voice); // plays that voice's exemplar sound from the take through the output
 
@@ -70,8 +77,8 @@ public:
 
     // The current pattern as a Standard MIDI File named like "Beatbox 92bpm.mid", in a fresh folder under the temporary
     // directory, for dragging out; exports older than an hour are deleted. A null File when there is no pattern or the
-    // file cannot be written.
-    juce::File exportMidiFile() const;
+    // file cannot be written. Counts as approval of the lanes not reassigned.
+    juce::File exportMidiFile();
 
     std::shared_ptr<const Snapshot> snapshot() const;      // null until the first take is analysed
     float inputLevel() noexcept { return capture.peak(); } // peak input since the last call, linear
@@ -81,9 +88,9 @@ private:
     friend class Processor;
 
     // The parameters: dial 0..1, preview on above 0.5, previewLevel 0..1 (gain is its square).
-    Session(Engine engine, const std::atomic<float>& dial, const std::atomic<float>& preview,
+    Session(Engine engine, juce::File profile, const std::atomic<float>& dial, const std::atomic<float>& preview,
             const std::atomic<float>& previewLevel);
-    ~Session() override;
+    ~Session() override; // writes lessons not yet written
 
     SavedSession save() const;        // encodes the take on first save, then reuses it
     void restore(SavedSession saved); // a session without a take restores to Empty
@@ -102,9 +109,17 @@ private:
         int tailLength = 0;
     };
 
+    struct Lesson {
+        Drum drum;
+        float weight;
+        bool written; // in the file, so a changed lesson takes it back
+    };
+
     bool work(); // worker thread; true to keep polling
+    // fresh.overrides fixes a restored project's lanes; `chosen` holds those the user reassigned.
     void analyse(std::shared_ptr<const Take> take, std::optional<HostTiming> host, ArrangeSettings fresh = {},
-                 bool loop = true);
+                 Overrides chosen = {}, bool loop = true);
+    void teach(); // worker thread
     void apply(const std::shared_ptr<const SavedSession>& saved);
     void arrange(std::shared_ptr<const Take> take, std::shared_ptr<const Analysis> analysis,
                  std::optional<HostTiming> host);
@@ -130,19 +145,26 @@ private:
     RtHandoff<Snapshot> toAudio;
 
     mutable std::mutex mutex;
-    ArrangeSettings settings; // its dial is unused: arrange() reads `dial`
+    ArrangeSettings settings; // its dial is unused: arrange() reads `dial`. Overrides: corrections, then pins
+    Overrides corrections;    // the user's reassignments of this take
     bool settingsChanged = false;
+    std::vector<Drum> approved; // the lanes of the last export
+    std::weak_ptr<const Analysis> approvedFor;
+    bool lessonsChanged = false;
+    bool forgetRequested = false;
     std::optional<juce::File> pendingFile;
     std::shared_ptr<const SavedSession> pendingRestore; // until the worker has published it
     mutable std::weak_ptr<const Take> storedFor;        // the take `stored` encodes
     mutable std::shared_ptr<const StoredTake> stored;
-    std::shared_ptr<const Profile> profile;
     std::shared_ptr<const Snapshot> latest; // written under `mutex` by the worker only, so the worker reads it freely
 
     float arrangedDial = 0;       // worker thread
     std::uint32_t seenBlocks = 0; // worker thread
     double blocksSeenAt = 0;      // worker thread, Time::getMillisecondCounterHiRes
     std::uint64_t revision = 0;   // worker thread
+    ProfileStore store;
+    std::shared_ptr<const Profile> profile;    // worker thread: the current take's
+    std::vector<std::optional<Lesson>> taught; // worker thread: per voice of the current take
 
     Worker worker; // last: its thread stops before anything above is destroyed
 };

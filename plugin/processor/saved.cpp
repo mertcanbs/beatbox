@@ -103,6 +103,11 @@ void writeSaved(const SavedSession& saved, juce::OutputStream& out) {
     }
     out.writeInt64(static_cast<juce::int64>(take->flac.getSize()));
     out.write(take->flac.getData(), take->flac.getSize());
+    // Appended, so earlier builds read this state too and ignore the pins.
+    const int pins = std::min(static_cast<int>(saved.drums.size()), kMaxOverrides);
+    out.writeInt(pins);
+    for (int v = 0; v < pins; ++v)
+        out.writeByte(static_cast<char>(saved.drums[static_cast<size_t>(v)]));
 }
 
 std::optional<SavedSession> readSaved(juce::InputStream& in) {
@@ -149,6 +154,20 @@ std::optional<SavedSession> readSaved(juce::InputStream& in) {
     if (in.read(take->flac.getData(), static_cast<int>(size)) != static_cast<int>(size))
         return std::nullopt;
     saved.take = std::move(take);
+    if (in.isExhausted()) // saved before pins
+        return saved;
+    if (!has(4))
+        return std::nullopt;
+    const int pins = in.readInt();
+    if (pins < 0 || pins > kMaxOverrides || !has(pins))
+        return std::nullopt;
+    saved.drums.resize(static_cast<size_t>(pins));
+    for (auto& drum : saved.drums) {
+        const auto d = static_cast<std::uint8_t>(in.readByte());
+        if (d >= kDrumCount)
+            return std::nullopt;
+        drum = static_cast<Drum>(d);
+    }
     return saved;
 }
 

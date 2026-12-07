@@ -97,6 +97,26 @@ void Profile::learn(const Descriptor& voice, Drum drum, float weight) {
     impl->evictToCap();
 }
 
+void Profile::unlearn(const Descriptor& voice, Drum drum, float weight) {
+    if (!impl || !(weight > 0) || !isFinite(voice))
+        return;
+    // The entry learn() would merge into; merging only moved it closer to voice.
+    auto& entries = impl->entries;
+    auto nearest = entries.end();
+    float nearestDistance = kMergeRadius;
+    for (auto it = entries.begin(); it != entries.end(); ++it)
+        if (it->drum == drum)
+            if (const float d = distance(voice, it->voice); d <= nearestDistance) {
+                nearestDistance = d;
+                nearest = it;
+            }
+    if (nearest == entries.end())
+        return;
+    nearest->weight -= std::min(weight, kMaxWeight);
+    if (nearest->weight < kMinWeight)
+        entries.erase(nearest);
+}
+
 std::array<float, kDrumCount> Profile::match(const Descriptor& voice) const {
     std::array<float, kDrumCount> evidence{};
     if (!impl || !isFinite(voice))

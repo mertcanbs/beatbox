@@ -9,8 +9,8 @@
 
 namespace beatbox::test {
 
-PluginHarness::PluginHarness(double sampleRate, Engine engine)
-    : rate(sampleRate), plugin(std::make_unique<Processor>(std::move(engine))) {
+PluginHarness::PluginHarness(double sampleRate, Engine engine, juce::File profile)
+    : rate(sampleRate), plugin(std::make_unique<Processor>(std::move(engine), std::move(profile))) {
     plugin->setRateAndBufferSizeDetails(rate, kBlock);
     plugin->prepareToPlay(rate, kBlock);
     midi.ensureSize(4096);

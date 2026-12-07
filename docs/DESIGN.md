@@ -78,6 +78,11 @@ Every lane reassignment stores the voice's descriptor with the chosen drum in a 
 
 The profile file is the single source of truth: every change is one locked read-modify-write, so instances never hold private learning and never merge.
 
+- **Where**: `profile.json` in `Beatbox` under the per-user application data folder (`~/Library/Application Support` on macOS, `%APPDATA%` on Windows). Written to a temporary file and renamed into place, so a crash mid-write leaves the old one. Missing, unreadable or corrupt reads as empty, and is replaced only by the next lesson.
+- **Last word wins, once**: a take teaches at most one lesson per voice: the user's reassignment (weight 1), else the drum its lane showed at the last MIDI drag (0.25). A changed lesson takes back the one it replaces (`Profile::unlearn`), so reassigning twice or dragging five times teaches once. Lessons are written by the worker as they happen.
+- **When it is read**: when a take is analysed, again only if the file changed on disk. That take is arranged with that profile until the next take: a lesson never moves the lanes of the take it came from, and another instance's lesson arrives with the next take.
+- The core caps a profile at 256 entries and merges renditions of one sound, so it stays under ~150 kB.
+
 ### Kit
 
 Kick, snare, rim, closed hat, open hat, high / mid / low tom, crash. Articulations: accent, ghost, flam, roll.
@@ -102,7 +107,7 @@ A small synthesised audition kit (generated in code, no sample files, can be swi
 
 ## State
 
-A saved project stores the take (FLAC) and the settings, and runs the engine again on load. Each lane's drum is saved with it and pinned, so a project never changes under a profile that has learnt more since.
+A saved project stores the take (FLAC) and the settings, and runs the engine again on load. Each lane's drum is saved with it and pinned, so a project never changes under a profile that has learnt more since. Pins are not corrections: they are not learnt, and a pinned lane the user has not touched counts as untouched when the MIDI is dragged out. Projects saved before pins existed are interpreted with the current profile.
 
 ## Technology
 

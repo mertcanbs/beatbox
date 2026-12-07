@@ -11,6 +11,9 @@ constexpr int kPad = 12;
 constexpr int kChipW = 96;
 constexpr int kChipH = 30;
 constexpr int kChipGap = 6;
+constexpr int kRow = 34;
+constexpr int kDivider = 9;
+constexpr int kPanelWidth = 260;
 
 class Chip final : public juce::Button {
 public:
@@ -120,7 +123,7 @@ void DrumPicker::resized() {
 }
 
 // An on/off switch.
-class PreviewSettings::Switch final : public juce::ToggleButton {
+class SettingsPanel::Switch final : public juce::ToggleButton {
 public:
     Switch() : ToggleButton("Preview drums") {
         setTitle("Preview drums");
@@ -139,8 +142,39 @@ public:
     }
 };
 
-PreviewSettings::PreviewSettings(juce::AudioProcessorValueTreeState& parameters) : toggle(std::make_unique<Switch>()) {
-    setTitle("Preview");
+// A text button on the panel; a strong one sits on a pill.
+class SettingsPanel::Action final : public juce::Button {
+public:
+    Action(const juce::String& text, juce::Justification j, bool isStrong)
+        : Button(text), justification(j), strong(isStrong) {
+        setTitle(text);
+        setWantsKeyboardFocus(false);
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    }
+
+    void paintButton(juce::Graphics& g, bool highlighted, bool down) override {
+        const auto area = getLocalBounds().toFloat();
+        if (strong || highlighted) {
+            g.setColour(theme::text.withAlpha((strong ? 0.12f : 0.0f) + (down ? 0.12f : highlighted ? 0.07f : 0.0f)));
+            g.fillRoundedRectangle(area, 8);
+        }
+        g.setColour(theme::text);
+        g.setFont(theme::font(theme::kBody, strong));
+        g.drawText(getName(), area.reduced(justification == juce::Justification::centred ? 0.0f : 4.0f, 0),
+                   justification, false);
+    }
+
+private:
+    const juce::Justification justification;
+    const bool strong;
+};
+
+SettingsPanel::SettingsPanel(juce::AudioProcessorValueTreeState& parameters, std::function<void()> forget)
+    : toggle(std::make_unique<Switch>()),
+      forgetRow(std::make_unique<Action>("Forget my sounds", juce::Justification::centredLeft, false)),
+      cancel(std::make_unique<Action>("Cancel", juce::Justification::centred, false)),
+      confirm(std::make_unique<Action>("Forget", juce::Justification::centred, true)) {
+    setTitle("Settings");
     toggle->setTooltip("Hear the pattern on built-in drums");
     addAndMakeVisible(*toggle);
     level.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -154,22 +188,57 @@ PreviewSettings::PreviewSettings(juce::AudioProcessorValueTreeState& parameters)
         parameters, param::previewLevel.getParamID(), level);
     toggle->onStateChange = [this] { level.setEnabled(toggle->getToggleState()); };
     level.setEnabled(toggle->getToggleState());
-    setSize(260, 2 * kPad + 2 * 34);
+
+    forgetRow->setTooltip("Unlearn the drums you taught Beatbox for your sounds");
+    forgetRow->onClick = [this] { setConfirming(true); };
+    cancel->onClick = [this] { setConfirming(false); };
+    confirm->onClick = std::move(forget);
+    addAndMakeVisible(*forgetRow);
+    addChildComponent(*cancel);
+    addChildComponent(*confirm);
+    setSize(kPanelWidth, 2 * kPad + 3 * kRow + kDivider);
 }
 
-PreviewSettings::~PreviewSettings() = default;
+SettingsPanel::~SettingsPanel() = default;
 
-void PreviewSettings::paint(juce::Graphics& g) {
+void SettingsPanel::setConfirming(bool on) {
+    askForget = on;
+    for (juce::Component* c : {static_cast<juce::Component*>(toggle.get()), static_cast<juce::Component*>(&level),
+                               static_cast<juce::Component*>(forgetRow.get())})
+        c->setVisible(!on);
+    cancel->setVisible(on);
+    confirm->setVisible(on);
+    repaint();
+}
+
+void SettingsPanel::paint(juce::Graphics& g) {
+    if (askForget) {
+        const int w = getWidth() - 2 * kPad - 8;
+        g.setColour(theme::text);
+        g.setFont(theme::font(theme::kBody, true));
+        g.drawText("Forget your sounds?", kPad + 4, kPad, w, kRow, juce::Justification::centredLeft, false);
+        g.setColour(theme::muted);
+        g.setFont(theme::font(theme::kSmall));
+        g.drawFittedText("New takes forget the drums you taught. Saved projects keep their lanes.", kPad + 4,
+                         kPad + kRow, w, kRow + 4, juce::Justification::topLeft, 2, 1.0f);
+        return;
+    }
     g.setFont(theme::font(theme::kBody));
     g.setColour(theme::text);
-    g.drawText("Preview drums", kPad + 4, kPad, 140, 34, juce::Justification::centredLeft, false);
+    g.drawText("Preview drums", kPad + 4, kPad, 140, kRow, juce::Justification::centredLeft, false);
     g.setColour(level.isEnabled() ? theme::text : theme::muted);
-    g.drawText("Level", kPad + 4, kPad + 34, 60, 34, juce::Justification::centredLeft, false);
+    g.drawText("Level", kPad + 4, kPad + kRow, 60, kRow, juce::Justification::centredLeft, false);
+    g.setColour(theme::faint);
+    g.fillRect(kPad + 4, kPad + 2 * kRow + kDivider / 2, getWidth() - 2 * kPad - 8, 1);
 }
 
-void PreviewSettings::resized() {
-    toggle->setBounds(getWidth() - kPad - 48, kPad, 48, 34);
-    level.setBounds(kPad + 64, kPad + 34, getWidth() - 2 * kPad - 64, 34);
+void SettingsPanel::resized() {
+    toggle->setBounds(getWidth() - kPad - 48, kPad, 48, kRow);
+    level.setBounds(kPad + 64, kPad + kRow, getWidth() - 2 * kPad - 64, kRow);
+    forgetRow->setBounds(kPad, kPad + 2 * kRow + kDivider, getWidth() - 2 * kPad, kRow);
+    const int y = getHeight() - kPad - 30;
+    confirm->setBounds(getWidth() - kPad - 84, y, 84, 30);
+    cancel->setBounds(confirm->getX() - 6 - 84, y, 84, 30);
 }
 
 }

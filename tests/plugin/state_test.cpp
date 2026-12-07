@@ -260,6 +260,7 @@ TEST_CASE("saved session format survives a round trip and rejects bad fields") {
     saved.looping = true;
     saved.tempoShift = -1;
     saved.overrides = {std::nullopt, Drum::OpenHat};
+    saved.drums = {Drum::Kick, Drum::OpenHat, Drum::TomLow};
     Take take{std::vector<float>(1000), 22050.5};
     for (size_t i = 0; i < take.samples.size(); ++i)
         take.samples[i] = 1.5f * std::sin(0.01f * static_cast<float>(i)); // beyond full scale
@@ -274,6 +275,7 @@ TEST_CASE("saved session format survives a round trip and rejects bad fields") {
     CHECK(read->looping);
     CHECK(read->tempoShift == -1);
     CHECK(read->overrides == saved.overrides);
+    CHECK(read->drums == saved.drums);
     REQUIRE(read->take->host);
     CHECK(read->take->host->bpm == Catch::Approx(97));
     CHECK(read->take->host->beatAtStart == Catch::Approx(12.5));
@@ -289,4 +291,10 @@ TEST_CASE("saved session format survives a round trip and rejects bad fields") {
     static_cast<std::uint8_t*>(bad.getData())[9] = kDrumCount;
     juce::MemoryInputStream badIn(bad, false);
     CHECK_FALSE(readSaved(badIn));
+
+    // A pin that names no drum.
+    juce::MemoryBlock badPin(out.getData(), out.getDataSize());
+    static_cast<std::uint8_t*>(badPin.getData())[badPin.getSize() - 1] = kDrumCount;
+    juce::MemoryInputStream badPinIn(badPin, false);
+    CHECK_FALSE(readSaved(badPinIn));
 }

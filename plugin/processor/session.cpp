@@ -16,6 +16,8 @@ static_assert(std::atomic<double>::is_always_lock_free);
 
 constexpr double kPreviewTail = 0.12; // s: the kit's 10 ms level ramp is under -100 dB by then
 constexpr int kExportLifetime = 3600; // s
+constexpr float kTeach = 1;           // profile weight of a reassignment
+constexpr float kApprove = 0.25f;     // of a lane exported untouched
 
 Transport transportOf(juce::AudioPlayHead* playHead) noexcept {
     if (playHead != nullptr)
@@ -37,13 +39,17 @@ double anchorOf(const Snapshot& snap) noexcept {
 
 }
 
-Session::Session(Engine e, const std::atomic<float>& d, const std::atomic<float>& on, const std::atomic<float>& level)
+Session::Session(Engine e, juce::File profileFile, const std::atomic<float>& d, const std::atomic<float>& on,
+                 const std::atomic<float>& level)
     : engine(std::make_unique<const Engine>(std::move(e))), dial(d), previewOn(on), previewLevel(level),
-      profile(std::make_shared<const Profile>()), worker([this] { return work(); }) {
+      store(std::move(profileFile)), profile(std::make_shared<const Profile>()), worker([this] { return work(); }) {
     formats.registerBasicFormats();
 }
 
-Session::~Session() = default;
+Session::~Session() {
+    worker.stop();
+    teach();
+}
 
 void Session::startRecording() {
     State s = current.load(std::memory_order_acquire);
@@ -90,11 +96,23 @@ void Session::setVoiceDrum(int voice, Drum drum) {
         if (state() != State::Ready || !latest || voice < 0
             || static_cast<size_t>(voice) >= latest->analysis->voices.size())
             return;
-        auto& overrides = settings.overrides;
-        if (overrides.size() <= static_cast<size_t>(voice))
-            overrides.resize(static_cast<size_t>(voice) + 1);
-        overrides[static_cast<size_t>(voice)] = drum;
-        settingsChanged = true;
+        const auto v = static_cast<size_t>(voice);
+        if (v < corrections.size() && corrections[v] == drum)
+            return;
+        for (auto* overrides : {&settings.overrides, &corrections}) {
+            if (overrides->size() <= v)
+                overrides->resize(v + 1);
+            (*overrides)[v] = drum;
+        }
+        settingsChanged = lessonsChanged = true;
+    }
+    worker.wake();
+}
+
+void Session::forgetProfile() {
+    {
+        const std::lock_guard lock(mutex);
+        forgetRequested = lessonsChanged = true;
     }
     worker.wake();
 }
@@ -104,7 +122,7 @@ void Session::auditionVoice(int voice) {
         auditionRequest.store(voice, std::memory_order_relaxed);
 }
 
-juce::File Session::exportMidiFile() const {
+juce::File Session::exportMidiFile() {
     const auto snap = snapshot();
     if (snap == nullptr)
         return {};
@@ -123,6 +141,13 @@ juce::File Session::exportMidiFile() const {
     const auto bytes = toMidiFile(snap->pattern);
     if (!folder.createDirectory() || !file.replaceWithData(bytes.data(), bytes.size()))
         return {};
+    {
+        const std::lock_guard lock(mutex);
+        approved = snap->pattern.voiceDrums;
+        approvedFor = snap->analysis;
+        lessonsChanged = true;
+    }
+    worker.wake();
     return file;
 }
 
@@ -147,7 +172,8 @@ SavedSession Session::save() const {
     if (snap == nullptr)
         return saved;
     saved.tempoShift = snap->settings.tempoShift;
-    saved.overrides = snap->settings.overrides;
+    saved.overrides = snap->corrections;
+    saved.drums = snap->pattern.voiceDrums;
     if (take == nullptr) {
         take = encodeTake(*snap->take, snap->host);
         const std::lock_guard lock(mutex);
@@ -233,6 +259,7 @@ void Session::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
 }
 
 bool Session::work() {
+    teach();
     const auto b = blocks.load(std::memory_order_relaxed);
     const double now = juce::Time::getMillisecondCounterHiRes();
     if (b != seenBlocks || state() != State::Recording || !capture.stopPending()) {
@@ -290,11 +317,22 @@ bool Session::work() {
 }
 
 void Session::analyse(std::shared_ptr<const Take> take, std::optional<HostTiming> host, ArrangeSettings fresh,
-                      bool loop) {
+                      Overrides chosen, bool loop) {
+    teach(); // the outgoing take's last word, before this take reads the profile
+    profile = store.load();
+    // A restored reassignment was learnt when it was made: it is this take's lesson, but not to be taken back.
+    taught.assign(chosen.size(), std::nullopt);
+    for (size_t v = 0; v < chosen.size(); ++v)
+        if (chosen[v])
+            taught[v] = Lesson{*chosen[v], kTeach, false};
     {
         const std::lock_guard lock(mutex);
         settings = std::move(fresh);
+        corrections = std::move(chosen);
         settingsChanged = false;
+        approved.clear();
+        approvedFor.reset();
+        lessonsChanged = forgetRequested;
     }
     auto analysis = std::make_shared<const Analysis>(engine->analyze(*take, host));
     looping.store(loop, std::memory_order_relaxed);
@@ -320,8 +358,13 @@ void Session::apply(const std::shared_ptr<const SavedSession>& saved) {
             stored = saved->take; // saving again writes the same bytes
             storedFor = take;
         }
-        analyse(take, saved->take->host, {.tempoShift = saved->tempoShift, .overrides = saved->overrides},
-                saved->looping);
+        // Pinned to the drums they had when saved, whatever the profile has learnt since; corrections take precedence.
+        ArrangeSettings fresh{.tempoShift = saved->tempoShift, .overrides = saved->overrides};
+        fresh.overrides.resize(std::max(fresh.overrides.size(), saved->drums.size()));
+        for (size_t v = 0; v < saved->drums.size(); ++v)
+            if (!fresh.overrides[v])
+                fresh.overrides[v] = saved->drums[v];
+        analyse(take, saved->take->host, std::move(fresh), saved->overrides, saved->looping);
     } else {
         looping.store(false, std::memory_order_relaxed);
         toAudio.publish(nullptr);
@@ -329,8 +372,10 @@ void Session::apply(const std::shared_ptr<const SavedSession>& saved) {
             const std::lock_guard lock(mutex);
             latest.reset();
             settings = {};
+            corrections.clear();
             settingsChanged = false;
         }
+        taught.clear();
         sendChangeMessage();
     }
     {
@@ -345,23 +390,77 @@ void Session::apply(const std::shared_ptr<const SavedSession>& saved) {
 void Session::arrange(std::shared_ptr<const Take> take, std::shared_ptr<const Analysis> analysis,
                       std::optional<HostTiming> host) {
     ArrangeSettings s;
-    std::shared_ptr<const Profile> p;
+    Overrides c;
     {
         const std::lock_guard lock(mutex);
         s = settings;
+        c = corrections;
         settingsChanged = false;
-        p = profile;
     }
     s.dial = arrangedDial = dial.load(std::memory_order_relaxed);
-    Pattern pattern = engine->arrange(*analysis, s, *p);
-    auto next = std::make_shared<const Snapshot>(
-        Snapshot{std::move(take), std::move(analysis), host, std::move(s), std::move(pattern), ++revision});
+    Pattern pattern = engine->arrange(*analysis, s, *profile);
+    auto next = std::make_shared<const Snapshot>(Snapshot{std::move(take), std::move(analysis), host, std::move(s),
+                                                          std::move(c), std::move(pattern), ++revision});
     toAudio.publish(next);
     {
         const std::lock_guard lock(mutex);
         latest = std::move(next);
     }
     sendChangeMessage();
+}
+
+void Session::teach() {
+    Overrides chosen;
+    std::vector<Drum> exported;
+    bool forget = false;
+    {
+        const std::lock_guard lock(mutex);
+        if (!std::exchange(lessonsChanged, false))
+            return;
+        forget = std::exchange(forgetRequested, false);
+        if (latest) {
+            chosen = corrections;
+            if (approvedFor.lock() == latest->analysis)
+                exported = approved;
+        }
+    }
+
+    // Last word wins, once: a voice's lesson is its reassignment, else its exported drum, and replaces what it taught.
+    std::vector<std::pair<size_t, Lesson>> changes;
+    if (latest) {
+        const size_t voices = latest->analysis->voices.size();
+        taught.resize(voices);
+        for (size_t v = 0; v < voices; ++v) {
+            std::optional<Lesson> lesson;
+            if (v < chosen.size() && chosen[v])
+                lesson = Lesson{*chosen[v], kTeach, true};
+            else if (v < exported.size())
+                lesson = Lesson{exported[v], kApprove, true};
+            if (lesson
+                && (!taught[v] || taught[v]->drum != lesson->drum
+                    || !juce::exactlyEqual(taught[v]->weight, lesson->weight)))
+                changes.emplace_back(v, *lesson);
+        }
+    }
+    if (!changes.empty()) {
+        const auto& voices = latest->analysis->voices;
+        const bool written = store.change([&](Profile& p) {
+            for (const auto& [v, lesson] : changes) {
+                if (const auto& old = taught[v]; old && old->written)
+                    p.unlearn(voices[v].centroid, old->drum, old->weight);
+                p.learn(voices[v].centroid, lesson.drum, lesson.weight);
+            }
+        });
+        // Not retried when the write failed: the worker must not stall on a locked or full disk.
+        for (auto& [v, lesson] : changes) {
+            lesson.written = written;
+            taught[v] = lesson;
+        }
+    }
+    if (forget && store.forget())
+        for (auto& lesson : taught)
+            if (lesson)
+                lesson->written = false;
 }
 
 void Session::setState(State next) {

@@ -14,7 +14,8 @@ class Engine;
 class Processor final : public juce::AudioProcessor {
 public:
     Processor();
-    explicit Processor(Engine engine); // tests inject stages
+    // Tests inject stages and a profile file (juce::File(): none).
+    explicit Processor(Engine engine, juce::File profile = ProfileStore::defaultFile());
     ~Processor() override;
 
     Session& session() noexcept { return sessionImpl; }

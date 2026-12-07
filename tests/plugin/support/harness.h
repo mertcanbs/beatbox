@@ -17,7 +17,8 @@ class PluginHarness {
 public:
     static constexpr int kBlock = 512;
 
-    explicit PluginHarness(double sampleRate = 48000, Engine engine = {});
+    // profile: the profile file; none by default.
+    explicit PluginHarness(double sampleRate = 48000, Engine engine = {}, juce::File profile = {});
 
     Processor& processor() noexcept { return *plugin; }
     Session& session() noexcept { return plugin->session(); }

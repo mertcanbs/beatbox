@@ -156,6 +156,32 @@ TEST_CASE("the latest correction wins") {
     CHECK(at(p.match(kSnareish), Drum::Snare) > 0.7f);
 }
 
+TEST_CASE("unlearn takes back a lesson") {
+    Profile p;
+    p.learn(kTomish, Drum::TomMid, 0.25f);
+    p.unlearn(kTomish, Drum::TomMid, 0.25f);
+    CHECK(p.empty());
+
+    // From an entry it was merged into: what was there before remains.
+    p.learn(kSnareish, Drum::Snare);
+    const float before = at(p.match(kSnareish), Drum::Snare);
+    p.learn(kSnareish, Drum::Snare, 0.25f);
+    CHECK(at(p.match(kSnareish), Drum::Snare) > before);
+    p.unlearn(kSnareish, Drum::Snare, 0.25f);
+    CHECK(at(p.match(kSnareish), Drum::Snare) == before);
+    CHECK(entryCount(p) == 1);
+
+    // Nothing to take back: another drum, an unfamiliar sound, an already forgotten lesson, bad input.
+    p.unlearn(kSnareish, Drum::Kick, 1);
+    p.unlearn(kHattish, Drum::Snare, 1);
+    p.unlearn(kSnareish, Drum::Snare, std::nanf(""));
+    p.unlearn(kSnareish, Drum::Snare, -1);
+    CHECK(at(p.match(kSnareish), Drum::Snare) == before);
+    p.clear();
+    p.unlearn(kSnareish, Drum::Snare, 1);
+    CHECK(p.empty());
+}
+
 TEST_CASE("profile merges renditions and caps entries") {
     Profile p;
     for (unsigned i = 0; i < 200; ++i)

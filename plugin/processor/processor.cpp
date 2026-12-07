@@ -22,12 +22,12 @@ constexpr int kStateVersion = 1;
 
 Processor::Processor() : Processor(Engine{}) {}
 
-Processor::Processor(Engine engine)
+Processor::Processor(Engine engine, juce::File profile)
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
       apvts(*this, nullptr, "Beatbox", param::layout()),
-      sessionImpl(std::move(engine), *apvts.getRawParameterValue(param::dial.getParamID()),
+      sessionImpl(std::move(engine), std::move(profile), *apvts.getRawParameterValue(param::dial.getParamID()),
                   *apvts.getRawParameterValue(param::preview.getParamID()),
                   *apvts.getRawParameterValue(param::previewLevel.getParamID())) {
     // The Standalone plays through the computer's own speakers: passing the microphone on would feed back. Only the

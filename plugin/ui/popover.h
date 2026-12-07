@@ -41,20 +41,27 @@ private:
     std::vector<std::unique_ptr<juce::Button>> chips;
 };
 
-// Preview on/off and level, bound to their parameters.
-class PreviewSettings final : public juce::Component {
+// The ⋯ panel: preview on/off and level, bound to their parameters, and "Forget my sounds" behind one confirmation.
+class SettingsPanel final : public juce::Component {
 public:
-    explicit PreviewSettings(juce::AudioProcessorValueTreeState& parameters);
-    ~PreviewSettings() override;
+    SettingsPanel(juce::AudioProcessorValueTreeState& parameters, std::function<void()> forget);
+    ~SettingsPanel() override;
     void paint(juce::Graphics& g) override;
     void resized() override;
 
+    bool confirming() const noexcept { return askForget; }
+
 private:
     class Switch;
+    class Action;
+    void setConfirming(bool on);
+
     std::unique_ptr<Switch> toggle;
     juce::Slider level;
+    std::unique_ptr<Action> forgetRow, cancel, confirm;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> toggleAttachment;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> levelAttachment;
+    bool askForget = false;
 };
 
 }

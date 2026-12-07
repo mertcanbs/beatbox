@@ -16,11 +16,12 @@ public:
     static constexpr std::chrono::milliseconds kPollInterval{15};
 
     explicit Worker(std::function<bool()> step);
-    ~Worker(); // finishes the running step, then joins
+    ~Worker() { stop(); }
     Worker(const Worker&) = delete;
     Worker& operator=(const Worker&) = delete;
 
     void wake(); // any thread but the audio thread
+    void stop(); // finishes the running step, then joins; no step runs after it. Not from the step itself
 
 private:
     void run();

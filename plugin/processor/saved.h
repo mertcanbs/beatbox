@@ -22,7 +22,8 @@ struct StoredTake {
 struct SavedSession {
     std::shared_ptr<const StoredTake> take; // null: Empty
     int tempoShift = 0;
-    std::vector<std::optional<Drum>> overrides;
+    std::vector<std::optional<Drum>> overrides; // the user's reassignments
+    std::vector<Drum> drums;                    // every voice's drum when saved, pinned on restore; empty from v1
     bool looping = false;
 };
 
