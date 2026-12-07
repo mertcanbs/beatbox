@@ -57,6 +57,8 @@ The interpreter scores every candidate assignment:
 score = acoustic fit + profile match + w(dial) · context prior
 ```
 
+Context alone identifies about half of real drum parts, so it breaks ties; clear sound evidence wins, and a sound the user has taught decides its voice. Several voices may share a drum.
+
 Two entry points keep the UI instant:
 
 - `analyze(take) → Analysis` — segment, describe, group, rhythm. Once per take, on a worker thread.
@@ -72,7 +74,9 @@ Two entry points keep the UI instant:
 
 ### Profile
 
-Every lane reassignment stores the voice's descriptor with the chosen drum in a local profile (per-user app data, shared by all instances). The interpreter treats it as a prior, so later takes start from the user's own vocabulary. One menu item forgets it.
+Every lane reassignment stores the voice's descriptor with the chosen drum in a local profile (per-user app data, shared by all instances). Dragging the MIDI out counts as quiet approval of the lanes left untouched. The interpreter treats the profile as evidence, so later takes start from the user's own vocabulary. One menu item forgets it.
+
+The profile file is the single source of truth: every change is one locked read-modify-write, so instances never hold private learning and never merge.
 
 ### Kit
 
@@ -88,11 +92,17 @@ Notes use the General MIDI drum map, which virtually every drum instrument reads
 
 - **Drag and drop** a MIDI clip onto any track (or the desktop). Works in every host.
 - **Live MIDI out** while the pattern loops, for hosts that route plugin MIDI (Live, Reaper, Bitwig, Cubase, FL). Logic does not.
-- **Standalone**: virtual MIDI port plus the same drag and drop.
+- **Standalone**: virtual MIDI port plus the same drag and drop. The microphone is never passed to the speakers.
+
+Playback starts by itself when a take is ready. It free-runs while the host is stopped and sits on the host's bars while it plays; a take recorded against a running transport stays on the bar it was recorded at. The loop switch silences both.
 
 The plugin is an audio effect: insert it on the track that carries the mic or the recorded voice.
 
 A small synthesised audition kit (generated in code, no sample files, can be switched off) lets the pattern be heard before it is dragged anywhere. It is a preview, not a sound source.
+
+## State
+
+A saved project stores the take (FLAC) and the settings, and runs the engine again on load. Each lane's drum is saved with it and pinned, so a project never changes under a profile that has learnt more since.
 
 ## Technology
 
@@ -129,7 +139,7 @@ Boundaries:
 ## Quality
 
 - **Golden set**: real takes with the intended drum per sound, recorded with `tools/take-recorder`. The recordings stay local (gitignored); CI never needs them.
-- **Metrics** from `tools/eval`: onset F1, per-sound drum accuracy, tempo error. Tracked on every engine change.
+- **Metrics** from `tools/eval`: sound count, per-sound drum accuracy, best-case accuracy after ideal lane assignment, rolls, tempo error, and the stage at fault per take. Tracked on every engine change.
 - **Synthetic tests** for each stage, so regressions are caught without audio files.
 
 ## v1 scope
