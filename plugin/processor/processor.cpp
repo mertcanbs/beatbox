@@ -6,8 +6,9 @@
 #include <beatbox/engine.h>
 
 #if JucePlugin_Build_Standalone
-#include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #include <juce_audio_utils/juce_audio_utils.h>
+// Needs juce_audio_utils first.
+#include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #endif
 
 namespace beatbox {
