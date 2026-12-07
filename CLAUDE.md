@@ -19,7 +19,7 @@ cmake --build build --target pluginval   # downloads pluginval into build/plugin
 
 - Options, all ON by default: `BEATBOX_BUILD_PLUGIN`, `BEATBOX_BUILD_TESTS`, `BEATBOX_BUILD_TOOLS`. `BEATBOX_WARNINGS_AS_ERRORS` is OFF locally, ON in CI; build with it before pushing.
 - Artefacts: `build/plugin/Beatbox_artefacts/<config>/{VST3,AU,Standalone}`. Plugins are not copied into system folders.
-- Run one test: `build-core/tests/beatbox_core_tests "<test name or [tag]>"`.
+- Run one test: `build-core/tests/beatbox_core_tests "<test name or [tag]>"` (plugin: `build/tests/beatbox_plugin_tests`).
 - CI (`.github/workflows/ci.yml`): macOS and Windows build Release and run CTest; macOS also runs pluginval. Windows builds VST3 and Standalone only.
 
 ## Dependencies
@@ -35,7 +35,11 @@ cmake --build build --target pluginval   # downloads pluginval into build/plugin
   - Each stage directory owns its implementation: `<stage>/<name>.h` declares the stage's `<Interface>Config` and `make<Interface>(const <Interface>Config&)`; the `.cpp` defines that and the default `make<Interface>()` declared in `stages.h`. Replacing a stage touches only its directory.
   - `core/src/dsp/`: private helpers (`Fft`, `stft`, `hann`, `resample`, dB). Include as `"dsp/fft.h"`.
 - `plugin/`: JUCE shell, target `Beatbox`. Subfolders `processor/`, `worker/`, `ui/`, `preview/`; includes are relative to `plugin/` (`#include "ui/editor.h"`).
+  - `processor/processor.h`: `Processor` owns the APVTS (`processor/parameters.h`: `dial`, `preview`, `previewLevel`) and the `Session`; `processBlock` calls `Session::process`.
+  - `processor/session.h`: `Session`, the only interface the UI uses; its header comment is the threading and ownership model. Message thread: public methods. Audio thread: `Session::process` (capture, `RtHandoff::acquire`, audition). Worker thread (`worker/worker.h`): engine runs, `Snapshot` publishing, polling for what the audio thread did. Results are immutable `Snapshot`s (`processor/snapshot.h`).
+  - Audio-thread code gets the current `Snapshot` as a raw pointer from `RtHandoff`, valid for the block; it never allocates, locks, frees, or wakes the worker.
 - `tests/`: Catch2 v3, target `beatbox_core_tests`; includes are relative to `tests/` (`#include "support/signals.h"`) or to `core/src/` (`#include "segment/segmenter.h"`). `support/signals.h` has the synthetic sounds and `TakeBuilder`.
+- `tests/plugin/`: target `beatbox_plugin_tests` (built when `BEATBOX_BUILD_PLUGIN` is on), linked against the plugin's shared code; everything else under `tests/` is core. Add a test by adding a `.cpp` under `tests/plugin/`. Includes are relative to `tests/` or `plugin/` (`#include "processor/session.h"`). `plugin/support/harness.h`: `PluginHarness` drives a prepared `Processor` with synthetic blocks and counts audio-thread allocations; `waitFor` polls for worker results. JUCE's message loop exists but is never dispatched.
 - `tools/`: any subfolder with a `CMakeLists.txt` joins the build on its own.
 - Sources are globbed (`CONFIGURE_DEPENDS`) in `core/`, `plugin/` and `tests/`: add files, do not edit CMake lists to register them.
 - Files are `snake_case`; types `PascalCase`; functions and variables `camelCase`; constants `kName`; namespace `beatbox`.

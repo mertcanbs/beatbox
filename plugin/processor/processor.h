@@ -1,12 +1,23 @@
 #pragma once
 
+#include "processor/session.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 
 namespace beatbox {
 
+class Engine;
+
+// The plugin shell: owns the parameters and the Session, and drives the Session's audio side from processBlock.
+// The editor gets session() and parameters(), nothing else.
 class Processor final : public juce::AudioProcessor {
 public:
     Processor();
+    explicit Processor(Engine engine); // tests inject stages
+    ~Processor() override;
+
+    Session& session() noexcept { return sessionImpl; }
+    juce::AudioProcessorValueTreeState& parameters() noexcept { return apvts; }
 
     void prepareToPlay(double sampleRate, int maximumExpectedSamplesPerBlock) override;
     void releaseResources() override;
@@ -33,6 +44,9 @@ public:
     void setStateInformation(const void* data, int sizeInBytes) override;
 
 private:
+    juce::AudioProcessorValueTreeState apvts;
+    Session sessionImpl; // after apvts: reads its dial parameter
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Processor)
 };
 
