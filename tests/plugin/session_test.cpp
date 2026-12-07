@@ -238,6 +238,7 @@ TEST_CASE("a sample rate change mid-take hands the take over") {
 
 TEST_CASE("audition plays the voice's own sound over the passed-through input") {
     PluginHarness h;
+    h.setParameter(param::preview, 0);
     recordClearTake(h);
     CHECK(peak(h.playSilence(0.3)) <= 0.0f);
     h.session().auditionVoice(0);
