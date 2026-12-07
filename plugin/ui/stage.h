@@ -72,7 +72,6 @@ private:
     double seconds = 0;
     double advancedAt = 0; // ms, when recordedSeconds last moved
     double heardAt = 0;    // ms, when the input last carried any signal
-    double recordingSince = 0;
     bool silent = false;
 };
 

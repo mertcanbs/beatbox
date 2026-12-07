@@ -3,6 +3,8 @@
 #include "processor/parameters.h"
 #include "ui/icons.h"
 
+#include <algorithm>
+
 namespace beatbox {
 
 namespace {
@@ -128,7 +130,8 @@ void Editor::refresh() {
     loop.setToggleState(looping, juce::dontSendNotification);
     loop.setIcon(looping ? icons::pause : icons::play);
 
-    if (mode == Stage::Mode::Recording || mode == Stage::Mode::Analysing || (ready && looping))
+    // Not restarted when running: change messages while the dial moves would keep pushing the next frame back.
+    if ((mode == Stage::Mode::Recording || mode == Stage::Mode::Analysing || (ready && looping)) && !isTimerRunning())
         startTimerHz(kFrameRate);
 }
 

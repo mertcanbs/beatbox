@@ -1,5 +1,7 @@
 #include "ui/theme.h"
 
+#include <algorithm>
+
 namespace beatbox::theme {
 
 juce::Font font(float height, bool bold) {

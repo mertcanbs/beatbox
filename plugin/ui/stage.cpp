@@ -3,6 +3,7 @@
 #include "ui/icons.h"
 #include "ui/theme.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace beatbox {
@@ -79,7 +80,7 @@ void Stage::setMode(Mode m) {
         history.fill(0);
         pendingPeak = 0;
         seconds = 0;
-        recordingSince = advancedAt = heardAt = nowMs();
+        advancedAt = heardAt = nowMs();
         silent = false;
     }
     for (auto& c : laneControls)
