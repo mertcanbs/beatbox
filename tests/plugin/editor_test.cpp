@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <thread>
 
 using namespace beatbox;
@@ -312,8 +311,8 @@ TEST_CASE("the editor closes and reopens while the loop plays") {
 
 // Renders every state at 1x and 2x into $BEATBOX_SCREENSHOTS (default: ./screenshots). Hidden: run it by its tag.
 TEST_CASE("editor screenshots", "[.screenshots]") {
-    const char* env = std::getenv("BEATBOX_SCREENSHOTS");
-    const auto dir = juce::File::getCurrentWorkingDirectory().getChildFile(env != nullptr ? env : "screenshots");
+    const auto dir = juce::File::getCurrentWorkingDirectory().getChildFile(
+        juce::SystemStats::getEnvironmentVariable("BEATBOX_SCREENSHOTS", "screenshots"));
     REQUIRE(dir.createDirectory());
 
     // Holds the analysis at a gate, to catch the Analysing state.
@@ -349,7 +348,7 @@ TEST_CASE("editor screenshots", "[.screenshots]") {
     segmenter->gate.signal();
     REQUIRE(waitFor([&] { return h.session().state() == State::Ready; }));
     // A real voice reads better than the synthetic take, where there is one: BEATBOX_SCREENSHOT_TAKE, an audio file.
-    if (const char* real = std::getenv("BEATBOX_SCREENSHOT_TAKE")) {
+    if (const auto real = juce::SystemStats::getEnvironmentVariable("BEATBOX_SCREENSHOT_TAKE", {}); real.isNotEmpty()) {
         const auto before = h.session().snapshot()->analysis;
         h.session().importFile(juce::File::getCurrentWorkingDirectory().getChildFile(real));
         REQUIRE(
