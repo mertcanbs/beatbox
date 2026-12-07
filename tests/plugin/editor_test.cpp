@@ -369,6 +369,10 @@ TEST_CASE("editor screenshots", "[.screenshots]") {
     probe.popover().close();
     probe.openSettings();
     save(*editor, dir, "settings");
+    for (auto* c : probe.popover().contentComponent()->getChildren())
+        if (auto* b = dynamic_cast<juce::Button*>(c); b != nullptr && b->getTitle() == "Forget my sounds")
+            b->onClick();
+    save(*editor, dir, "forget");
     probe.popover().close();
     probe.setDropHover(true);
     save(*editor, dir, "drop");

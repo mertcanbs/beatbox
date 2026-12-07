@@ -6,7 +6,9 @@ namespace beatbox {
 
 Worker::Worker(std::function<bool()> s) : step(std::move(s)), thread([this] { run(); }) {}
 
-Worker::~Worker() {
+void Worker::stop() {
+    if (!thread.joinable())
+        return;
     {
         const std::lock_guard lock(mutex);
         quit = true;

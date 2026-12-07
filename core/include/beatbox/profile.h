@@ -21,6 +21,9 @@ public:
     ~Profile();
 
     void learn(const Descriptor& voice, Drum drum, float weight = 1);
+    // Takes back a learn(voice, drum, weight): removes up to `weight` from the entry that learn reinforced. What that
+    // learn weakened stays weakened.
+    void unlearn(const Descriptor& voice, Drum drum, float weight);
     std::array<float, kDrumCount> match(const Descriptor& voice) const; // 0..1 per drum, indexed by Drum
     std::string toJson() const;
     static Profile fromJson(std::string_view json); // empty profile on malformed or unknown-version input

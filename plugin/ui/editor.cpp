@@ -47,7 +47,7 @@ Editor::Editor(Processor& p)
     half.onClick = [this] { session.setTempoShift(shown && shown->settings.tempoShift == -1 ? 0 : -1); };
     twice.setTooltip("Double time");
     twice.onClick = [this] { session.setTempoShift(shown && shown->settings.tempoShift == 1 ? 0 : 1); };
-    menu.setTooltip("Preview sound");
+    menu.setTooltip("Settings");
     menu.setColour(theme::muted);
     menu.onClick = [this] { showSettings(); };
     for (juce::Component* c : {static_cast<juce::Component*>(&loop), static_cast<juce::Component*>(&half),
@@ -173,9 +173,13 @@ void Editor::showDrumPicker(int voice, Drum current, juce::Rectangle<int> anchor
 void Editor::showSettings() {
     pickerFor.reset();
     popover.setBounds(getLocalBounds());
-    auto content = std::make_unique<PreviewSettings>(parameters);
+    auto content = std::make_unique<SettingsPanel>(parameters, [this] {
+        session.forgetProfile();
+        popover.close();
+    });
     const auto at = menu.getBounds();
-    popover.show(std::move(content), at.withX(at.getRight() - 260));
+    const int width = content->getWidth();
+    popover.show(std::move(content), at.withX(at.getRight() - width));
 }
 
 juce::Rectangle<int> Editor::dialLabelArea() const { return {dial.getX(), dial.getBottom() - 2, dial.getWidth(), 22}; }
