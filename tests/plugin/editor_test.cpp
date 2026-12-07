@@ -266,6 +266,33 @@ TEST_CASE("recording with no input says so") {
     probe.record().onClick();
 }
 
+TEST_CASE("a state restore right after the editor opens shows the restored take") {
+    juce::MemoryBlock state;
+    {
+        PluginHarness source;
+        source.record(test::clearTake(source.sampleRate()));
+        REQUIRE(waitFor([&] { return source.session().state() == State::Ready; }));
+        source.processor().getStateInformation(state);
+    }
+    PluginHarness h;
+    Editor editor(h.processor());
+    EditorProbe probe(editor);
+    h.processor().setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    probe.refresh();
+    CHECK(probe.stage().mode() == Mode::Analysing);
+    REQUIRE(waitFor([&] { return h.session().state() == State::Ready; }));
+    probe.refresh();
+    CHECK(probe.stage().mode() == Mode::Ready);
+    CHECK_FALSE(probe.laneNames().empty());
+
+    h.processor().setStateInformation(nullptr, 0); // and back to nothing
+    REQUIRE(waitFor([&] { return h.session().state() == State::Empty; }));
+    probe.refresh();
+    CHECK(probe.stage().mode() == Mode::Empty);
+    CHECK(probe.laneNames().empty());
+    CHECK_FALSE(probe.dial().isVisible());
+}
+
 TEST_CASE("the editor closes and reopens while the loop plays") {
     PluginHarness h;
     h.record(test::clearTake(h.sampleRate()));

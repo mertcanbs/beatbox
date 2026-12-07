@@ -4,6 +4,18 @@ Voice sketch in, drum MIDI out. Vocalise the beat in your head, get a drum patte
 
 VST3, AU and Standalone. Work in progress: see [docs/DESIGN.md](docs/DESIGN.md).
 
+![Beatbox: lanes of drums found in a sung beat, with the Literal to Produced dial below](docs/screenshots/ready@2x.png)
+
+## Using it
+
+1. Insert Beatbox on the track that carries your microphone (or open the Standalone app).
+2. Hit **Record** and say your beat: "boom ts ka ts", any sounds you like. Hit **Stop**. Or drop an audio file on the window.
+3. The pattern loops on built-in preview drums. Move the dial from **Literal** (as you said it) to **Produced** (as a drummer would play it).
+4. Wrong drum? Click the lane's name and pick another. The speaker plays your own sound for that lane. **½×** and **2×** fix a tempo read at half or double.
+5. Drag **MIDI** onto a drum instrument track, or onto the desktop.
+
+In the Standalone, Space starts and stops recording, and the microphone is never played back through the speakers.
+
 ## Build
 
 Needs CMake 3.24+, a C++20 compiler (Xcode or Visual Studio 2022), and network access on first configure. JUCE and Catch2 are downloaded once into a per-user cache (`CPM_SOURCE_CACHE`, default `~/.cache/CPM`).

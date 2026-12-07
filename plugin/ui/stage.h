@@ -15,7 +15,7 @@ namespace beatbox {
 
 // The middle of the window: the friendly first line, the live input while recording, a shimmer while analysing, and
 // the lanes once a pattern is ready.
-class Stage final : public juce::Component {
+class Stage final : public juce::Component, public juce::TooltipClient {
 public:
     enum class Mode { Empty, Recording, Analysing, Ready };
 
@@ -39,6 +39,7 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    juce::String getTooltip() override;
 
 private:
     class LaneName;

@@ -157,6 +157,18 @@ void Stage::layoutLanes() {
 
 void Stage::resized() { layoutLanes(); }
 
+juce::String Stage::getTooltip() {
+    if (current != Mode::Ready)
+        return {};
+    const auto at = getMouseXYRelative().toFloat();
+    if (at.x >= static_cast<float>(gridX()))
+        return {};
+    for (size_t i = 0; i < lanes.size(); ++i)
+        if (lanes[i].implied() && at.y >= rows[i].y && at.y < rows[i].y + rows[i].height)
+            return "Added by the dial";
+    return {};
+}
+
 float Stage::beatX(double beat) const noexcept {
     const int beats = snapshot ? snapshot->pattern.bars * 4 : 4;
     return static_cast<float>(gridX()) + static_cast<float>(beat / beats) * static_cast<float>(getWidth() - gridX());
