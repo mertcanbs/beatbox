@@ -23,6 +23,8 @@ public:
     Session& session() noexcept { return plugin->session(); }
     double sampleRate() const noexcept { return rate; }
     int allocations() const noexcept { return allocs; }
+    // MIDI output of every block so far, stamped in samples since the harness started.
+    const juce::MidiBuffer& midiOut() const noexcept { return output; }
 
     // Plays mono audio as identical left and right input, in kBlock blocks; returns the left output.
     std::vector<float> play(std::span<const float> mono);
@@ -35,7 +37,9 @@ private:
     double rate;
     std::unique_ptr<Processor> plugin;
     juce::AudioBuffer<float> buffer{2, kBlock};
-    juce::MidiBuffer midi;
+    juce::MidiBuffer midi; // room reserved, as hosts do
+    juce::MidiBuffer output;
+    int played = 0;
     int allocs = 0;
 };
 

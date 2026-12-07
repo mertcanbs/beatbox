@@ -9,6 +9,30 @@
 
 namespace beatbox {
 
+namespace {
+
+static_assert(std::atomic<double>::is_always_lock_free);
+
+Transport transportOf(juce::AudioPlayHead* playHead) noexcept {
+    if (playHead != nullptr)
+        if (const auto position = playHead->getPosition(); position && position->getIsPlaying()) {
+            const auto bpm = position->getBpm();
+            const auto ppq = position->getPpqPosition();
+            if (bpm && ppq && *bpm > 0)
+                return {true, *bpm, *ppq};
+        }
+    return {};
+}
+
+// Host quarter-note position of the pattern's first beat: the take's first bar line, when the take was recorded to the
+// host's bars; otherwise bar 1.
+double anchorOf(const Snapshot& snap) noexcept {
+    const auto& host = snap.host;
+    return host && snap.analysis->grid.fromHost ? host->beatAtStart + snap.analysis->grid.origin * host->bpm / 60 : 0;
+}
+
+}
+
 Session::Session(Engine e, const std::atomic<float>& d)
     : engine(std::make_unique<const Engine>(std::move(e))), dial(d), profile(std::make_shared<const Profile>()),
       worker([this] { return work(); }) {
@@ -84,10 +108,12 @@ std::shared_ptr<const Snapshot> Session::snapshot() const {
 void Session::prepare(double sampleRate) {
     capture.prepare(sampleRate);
     audition.prepare(sampleRate);
+    sequencer.prepare(sampleRate);
     worker.wake(); // a take cut short by a rate change is waiting
 }
 
-void Session::process(juce::AudioBuffer<float>& buffer, int inputChannels, juce::AudioPlayHead* playHead) noexcept {
+void Session::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, int inputChannels,
+                      juce::AudioPlayHead* playHead) noexcept {
     capture.process(buffer.getArrayOfReadPointers(), std::min(inputChannels, buffer.getNumChannels()),
                     buffer.getNumSamples(), playHead);
 
@@ -98,6 +124,22 @@ void Session::process(juce::AudioBuffer<float>& buffer, int inputChannels, juce:
     if (const int voice = auditionRequest.exchange(-1, std::memory_order_relaxed); voice >= 0 && snap != nullptr)
         audition.start(*snap, voice);
     audition.render(buffer);
+
+    const Pattern* pattern = nullptr;
+    double anchor = 0;
+    if (snap != nullptr) {
+        // Addresses only: the new analysis was allocated while the old snapshot was still held, so they cannot match.
+        if (snap->analysis.get() != playedAnalysis) {
+            playedAnalysis = snap->analysis.get();
+            sequencer.restart();
+        }
+        if (looping.load(std::memory_order_relaxed)) {
+            pattern = &snap->pattern;
+            anchor = anchorOf(*snap);
+        }
+    }
+    sequencer.process(pattern, anchor, transportOf(playHead), buffer.getNumSamples(), midi, nullptr);
+    playheadBeat.store(sequencer.position(), std::memory_order_relaxed);
 }
 
 bool Session::work() {
@@ -144,6 +186,7 @@ void Session::analyse(Take take, std::optional<HostTiming> host) {
     auto shared = std::make_shared<const Take>(std::move(take));
     auto analysis = std::make_shared<const Analysis>(engine->analyze(*shared, host));
     arrange(std::move(shared), std::move(analysis), host);
+    looping.store(true, std::memory_order_relaxed);
     setState(State::Ready);
 }
 

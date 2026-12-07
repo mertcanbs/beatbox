@@ -37,7 +37,7 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
         buffer.clear();
     else if (inputs == 1 && buffer.getNumChannels() > 1)
         buffer.copyFrom(1, 0, buffer, 0, 0, buffer.getNumSamples());
-    sessionImpl.process(buffer, inputs, getPlayHead());
+    sessionImpl.process(buffer, midi, inputs, getPlayHead());
 }
 
 juce::AudioProcessorEditor* Processor::createEditor() { return new Editor(*this); }

@@ -13,6 +13,7 @@ PluginHarness::PluginHarness(double sampleRate, Engine engine)
     : rate(sampleRate), plugin(std::make_unique<Processor>(std::move(engine))) {
     plugin->setRateAndBufferSizeDetails(rate, kBlock);
     plugin->prepareToPlay(rate, kBlock);
+    midi.ensureSize(4096);
 }
 
 std::vector<float> PluginHarness::play(std::span<const float> mono) {
@@ -28,6 +29,8 @@ std::vector<float> PluginHarness::play(std::span<const float> mono) {
             plugin->processBlock(block, midi);
             allocs += counter.count();
         }
+        output.addEvents(midi, 0, n, played);
+        played += n;
         out.insert(out.end(), block.getReadPointer(0), block.getReadPointer(0) + n);
     }
     return out;
