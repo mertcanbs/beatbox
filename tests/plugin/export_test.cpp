@@ -66,10 +66,13 @@ TEST_CASE("exportMidiFile deletes exports older than an hour") {
     const auto root = h.session().exportMidiFile().getParentDirectory().getParentDirectory();
     const auto stale = root.getChildFile("stale-test-export");
     REQUIRE(stale.createDirectory());
-    REQUIRE(stale.getChildFile("Beatbox 90bpm.mid").replaceWithText("x"));
-    REQUIRE(stale.setLastModificationTime(juce::Time::getCurrentTime() - juce::RelativeTime::hours(2)));
+    const auto old = stale.getChildFile("Beatbox 90bpm.mid");
+    REQUIRE(old.replaceWithText("x"));
+    REQUIRE(old.setLastModificationTime(juce::Time::getCurrentTime() - juce::RelativeTime::hours(2)));
+    const auto recent = h.session().exportMidiFile();
     const auto fresh = h.session().exportMidiFile();
     CHECK_FALSE(stale.exists());
+    CHECK(recent.existsAsFile());
     CHECK(fresh.existsAsFile());
 }
 

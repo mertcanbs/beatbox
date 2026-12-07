@@ -110,9 +110,12 @@ juce::File Session::exportMidiFile() const {
         return {};
     const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("Beatbox MIDI");
     const auto expired = juce::Time::getCurrentTime() - juce::RelativeTime::seconds(kExportLifetime);
-    for (const auto& entry : juce::RangedDirectoryIterator(root, false, "*", juce::File::findDirectories))
-        if (entry.getModificationTime() < expired)
+    for (const auto& entry : juce::RangedDirectoryIterator(root, false, "*", juce::File::findDirectories)) {
+        const auto files = entry.getFile().findChildFiles(juce::File::findFiles, false);
+        const auto age = files.isEmpty() ? entry.getModificationTime() : files.getFirst().getLastModificationTime();
+        if (age < expired)
             entry.getFile().deleteRecursively();
+    }
 
     // A folder per export keeps the plain file name while earlier exports, from here or another instance, live on.
     const auto folder = root.getChildFile(juce::Uuid().toString());
