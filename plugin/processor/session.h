@@ -38,6 +38,8 @@ class Profile;
 //   the worker decodes the take, analyses it with the saved settings and looping, and publishes. Until then save()
 //   returns the queued session, so a save straight after a restore loses nothing. A recording in progress carries
 //   on and replaces the restored take when it ends.
+// - No audio (no device, a stopped stream): a stop that the audio thread has not seen within kStallTimeout returns the
+//   session to Empty or Ready; a take it had begun is collected when audio flows again.
 // - `mutex` guards the fields under it between the message and worker threads; the audio thread never takes it.
 // - Snapshots are immutable and shared. Whichever non-audio thread drops the last reference frees one.
 // A change message (on the message thread) follows every state or snapshot change. inputLevel(), recordedSeconds() and
@@ -45,6 +47,8 @@ class Profile;
 class Session : public juce::ChangeBroadcaster {
 public:
     enum class State { Empty, Recording, Analysing, Ready };
+
+    static constexpr double kStallTimeout = 0.5; // s
 
     State state() const noexcept { return current.load(std::memory_order_acquire); }
 
@@ -84,7 +88,8 @@ private:
     SavedSession save() const;        // encodes the take on first save, then reuses it
     void restore(SavedSession saved); // a session without a take restores to Empty
 
-    void prepare(double sampleRate); // audio thread stopped
+    void prepare(double sampleRate);                       // audio thread stopped
+    void setMonitoring(bool on) noexcept { monitor = on; } // before audio starts; off, the input is not passed through
     void process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, int inputChannels,
                  juce::AudioPlayHead* playHead) noexcept;
 
@@ -115,6 +120,8 @@ private:
     std::atomic<int> auditionRequest{-1};
     std::atomic<bool> looping{false};
     std::atomic<double> playheadBeat{-1};
+    std::atomic<std::uint32_t> blocks{0}; // audio blocks processed, for the worker to see audio flowing
+    bool monitor = true;
     Capture capture;
     Audition audition;                        // audio thread
     Sequencer sequencer;                      // audio thread
@@ -132,8 +139,10 @@ private:
     std::shared_ptr<const Profile> profile;
     std::shared_ptr<const Snapshot> latest; // written under `mutex` by the worker only, so the worker reads it freely
 
-    float arrangedDial = 0;     // worker thread
-    std::uint64_t revision = 0; // worker thread
+    float arrangedDial = 0;       // worker thread
+    std::uint32_t seenBlocks = 0; // worker thread
+    double blocksSeenAt = 0;      // worker thread, Time::getMillisecondCounterHiRes
+    std::uint64_t revision = 0;   // worker thread
 
     Worker worker; // last: its thread stops before anything above is destroyed
 };

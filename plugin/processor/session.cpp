@@ -185,8 +185,11 @@ void Session::prepare(double sampleRate) {
 void Session::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, int inputChannels,
                       juce::AudioPlayHead* playHead) noexcept {
     const int samples = buffer.getNumSamples();
+    blocks.fetch_add(1, std::memory_order_relaxed);
     capture.process(buffer.getArrayOfReadPointers(), std::min(inputChannels, buffer.getNumChannels()), samples,
                     playHead);
+    if (!monitor)
+        buffer.clear();
 
     const Snapshot* snap = toAudio.acquire();
     // A retired snapshot may be freed by the worker at any moment: stop reading its take at once.
@@ -230,6 +233,16 @@ void Session::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
 }
 
 bool Session::work() {
+    const auto b = blocks.load(std::memory_order_relaxed);
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (b != seenBlocks || state() != State::Recording || !capture.stopPending()) {
+        seenBlocks = b;
+        blocksSeenAt = now;
+    } else if (now - blocksSeenAt > kStallTimeout * 1000) {
+        capture.abandon();
+        setState(restingState());
+    }
+
     if (auto recorded = capture.collect()) {
         if (recorded->take.samples.empty()) {
             setState(restingState());
