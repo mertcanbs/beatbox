@@ -3,6 +3,7 @@
 #include "worker/decode.h"
 
 #include <beatbox/engine.h>
+#include <beatbox/midi.h>
 
 #include <algorithm>
 #include <utility>
@@ -12,6 +13,9 @@ namespace beatbox {
 namespace {
 
 static_assert(std::atomic<double>::is_always_lock_free);
+
+constexpr double kPreviewTail = 0.12; // s: the kit's 10 ms level ramp is under -100 dB by then
+constexpr int kExportLifetime = 3600; // s
 
 Transport transportOf(juce::AudioPlayHead* playHead) noexcept {
     if (playHead != nullptr)
@@ -33,9 +37,9 @@ double anchorOf(const Snapshot& snap) noexcept {
 
 }
 
-Session::Session(Engine e, const std::atomic<float>& d)
-    : engine(std::make_unique<const Engine>(std::move(e))), dial(d), profile(std::make_shared<const Profile>()),
-      worker([this] { return work(); }) {
+Session::Session(Engine e, const std::atomic<float>& d, const std::atomic<float>& on, const std::atomic<float>& level)
+    : engine(std::make_unique<const Engine>(std::move(e))), dial(d), previewOn(on), previewLevel(level),
+      profile(std::make_shared<const Profile>()), worker([this] { return work(); }) {
     formats.registerBasicFormats();
 }
 
@@ -100,22 +104,86 @@ void Session::auditionVoice(int voice) {
         auditionRequest.store(voice, std::memory_order_relaxed);
 }
 
+juce::File Session::exportMidiFile() const {
+    const auto snap = snapshot();
+    if (snap == nullptr)
+        return {};
+    const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("Beatbox MIDI");
+    const auto expired = juce::Time::getCurrentTime() - juce::RelativeTime::seconds(kExportLifetime);
+    for (const auto& entry : juce::RangedDirectoryIterator(root, false, "*", juce::File::findDirectories))
+        if (entry.getModificationTime() < expired)
+            entry.getFile().deleteRecursively();
+
+    // A folder per export keeps the plain file name while earlier exports, from here or another instance, live on.
+    const auto folder = root.getChildFile(juce::Uuid().toString());
+    const auto file = folder.getChildFile("Beatbox " + juce::String(juce::roundToInt(snap->pattern.bpm)) + "bpm.mid");
+    const auto bytes = toMidiFile(snap->pattern);
+    if (!folder.createDirectory() || !file.replaceWithData(bytes.data(), bytes.size()))
+        return {};
+    return file;
+}
+
 std::shared_ptr<const Snapshot> Session::snapshot() const {
     const std::lock_guard lock(mutex);
     return latest;
+}
+
+SavedSession Session::save() const {
+    std::shared_ptr<const Snapshot> snap;
+    std::shared_ptr<const StoredTake> take;
+    {
+        const std::lock_guard lock(mutex);
+        if (pendingRestore)
+            return *pendingRestore;
+        snap = latest;
+        if (snap && storedFor.lock() == snap->take)
+            take = stored;
+    }
+    SavedSession saved;
+    saved.looping = isLooping();
+    if (snap == nullptr)
+        return saved;
+    saved.tempoShift = snap->settings.tempoShift;
+    saved.overrides = snap->settings.overrides;
+    if (take == nullptr) {
+        take = encodeTake(*snap->take, snap->host);
+        const std::lock_guard lock(mutex);
+        stored = take;
+        storedFor = snap->take;
+    }
+    saved.take = std::move(take);
+    return saved;
+}
+
+void Session::restore(SavedSession saved) {
+    auto next = std::make_shared<const SavedSession>(std::move(saved));
+    {
+        const std::lock_guard lock(mutex);
+        pendingRestore = std::move(next);
+        pendingFile.reset();
+    }
+    State s = current.load(std::memory_order_acquire);
+    while ((s == State::Empty || s == State::Ready) && !current.compare_exchange_weak(s, State::Analysing)) {
+    }
+    worker.wake();
+    sendChangeMessage();
 }
 
 void Session::prepare(double sampleRate) {
     capture.prepare(sampleRate);
     audition.prepare(sampleRate);
     sequencer.prepare(sampleRate);
+    preview.kit.prepare(sampleRate);
+    preview.tail = 0;
+    preview.tailLength = static_cast<int>(kPreviewTail * sampleRate);
     worker.wake(); // a take cut short by a rate change is waiting
 }
 
 void Session::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, int inputChannels,
                       juce::AudioPlayHead* playHead) noexcept {
-    capture.process(buffer.getArrayOfReadPointers(), std::min(inputChannels, buffer.getNumChannels()),
-                    buffer.getNumSamples(), playHead);
+    const int samples = buffer.getNumSamples();
+    capture.process(buffer.getArrayOfReadPointers(), std::min(inputChannels, buffer.getNumChannels()), samples,
+                    playHead);
 
     const Snapshot* snap = toAudio.acquire();
     // A retired snapshot may be freed by the worker at any moment: stop reading its take at once.
@@ -127,7 +195,9 @@ void Session::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
 
     const Pattern* pattern = nullptr;
     double anchor = 0;
-    if (snap != nullptr) {
+    if (snap == nullptr) {
+        playedAnalysis = nullptr;
+    } else {
         // Addresses only: the new analysis was allocated while the old snapshot was still held, so they cannot match.
         if (snap->analysis.get() != playedAnalysis) {
             playedAnalysis = snap->analysis.get();
@@ -138,16 +208,33 @@ void Session::process(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, 
             anchor = anchorOf(*snap);
         }
     }
-    sequencer.process(pattern, anchor, transportOf(playHead), buffer.getNumSamples(), midi, nullptr);
+
+    // Switched off, the kit takes no new notes and fades out on its level ramp; then it is silenced for good.
+    const bool on = previewOn.load(std::memory_order_relaxed) >= 0.5f;
+    const float level = previewLevel.load(std::memory_order_relaxed);
+    preview.kit.setLevel(on ? level * level : 0.0f);
+    if (on && preview.tail <= 0)
+        preview.kit.reset(); // silent: start at the level instead of ramping up to it
+    sequencer.process(pattern, anchor, transportOf(playHead), samples, midi, on ? &preview : nullptr);
     playheadBeat.store(sequencer.position(), std::memory_order_relaxed);
+    if (on)
+        preview.tail = preview.tailLength;
+    if (preview.tail > 0) {
+        preview.kit.render(buffer.getArrayOfWritePointers(), buffer.getNumChannels(), samples);
+        if (!on && (preview.tail -= samples) <= 0)
+            preview.kit.reset();
+    }
 }
 
 bool Session::work() {
     if (auto recorded = capture.collect()) {
-        if (recorded->take.samples.empty())
+        if (recorded->take.samples.empty()) {
             setState(restingState());
-        else
-            analyse(std::move(recorded->take), recorded->host);
+        } else {
+            setState(State::Analysing);
+            analyse(std::make_shared<const Take>(std::move(recorded->take)), recorded->host);
+            setState(State::Ready);
+        }
     }
 
     std::optional<juce::File> file;
@@ -156,11 +243,21 @@ bool Session::work() {
         file = std::exchange(pendingFile, std::nullopt);
     }
     if (file) {
-        if (auto take = decodeAudioFile(formats, *file, Capture::kMaxSeconds); take && !take->samples.empty())
-            analyse(std::move(*take), std::nullopt);
-        else
+        if (auto take = decodeAudioFile(formats, *file, Capture::kMaxSeconds); take && !take->samples.empty()) {
+            analyse(std::make_shared<const Take>(std::move(*take)), std::nullopt);
+            setState(State::Ready);
+        } else {
             setState(restingState());
+        }
     }
+
+    std::shared_ptr<const SavedSession> saved;
+    {
+        const std::lock_guard lock(mutex);
+        saved = pendingRestore;
+    }
+    if (saved)
+        apply(saved);
 
     if (latest) {
         bool changed = !juce::exactlyEqual(dial.load(std::memory_order_relaxed), arrangedDial);
@@ -176,18 +273,57 @@ bool Session::work() {
     return s == State::Recording || s == State::Ready;
 }
 
-void Session::analyse(Take take, std::optional<HostTiming> host) {
-    setState(State::Analysing);
+void Session::analyse(std::shared_ptr<const Take> take, std::optional<HostTiming> host, ArrangeSettings fresh,
+                      bool loop) {
     {
         const std::lock_guard lock(mutex);
-        settings = {};
+        settings = std::move(fresh);
         settingsChanged = false;
     }
-    auto shared = std::make_shared<const Take>(std::move(take));
-    auto analysis = std::make_shared<const Analysis>(engine->analyze(*shared, host));
-    arrange(std::move(shared), std::move(analysis), host);
-    looping.store(true, std::memory_order_relaxed);
-    setState(State::Ready);
+    auto analysis = std::make_shared<const Analysis>(engine->analyze(*take, host));
+    looping.store(loop, std::memory_order_relaxed);
+    arrange(std::move(take), std::move(analysis), host);
+}
+
+void Session::apply(const std::shared_ptr<const SavedSession>& saved) {
+    // A recording in progress carries on, and its take will replace this one.
+    State s = current.load(std::memory_order_acquire);
+    while (s != State::Recording && s != State::Analysing && !current.compare_exchange_weak(s, State::Analysing)) {
+    }
+    const bool recording = s == State::Recording;
+    if (!recording)
+        sendChangeMessage();
+
+    std::shared_ptr<const Take> take;
+    if (saved->take)
+        if (auto decoded = decodeTake(*saved->take); decoded && !decoded->samples.empty())
+            take = std::make_shared<const Take>(std::move(*decoded));
+    if (take) {
+        {
+            const std::lock_guard lock(mutex);
+            stored = saved->take; // saving again writes the same bytes
+            storedFor = take;
+        }
+        analyse(take, saved->take->host, {.tempoShift = saved->tempoShift, .overrides = saved->overrides},
+                saved->looping);
+    } else {
+        looping.store(false, std::memory_order_relaxed);
+        toAudio.publish(nullptr);
+        {
+            const std::lock_guard lock(mutex);
+            latest.reset();
+            settings = {};
+            settingsChanged = false;
+        }
+        sendChangeMessage();
+    }
+    {
+        const std::lock_guard lock(mutex);
+        if (pendingRestore == saved)
+            pendingRestore.reset();
+    }
+    if (!recording)
+        setState(restingState());
 }
 
 void Session::arrange(std::shared_ptr<const Take> take, std::shared_ptr<const Analysis> analysis,

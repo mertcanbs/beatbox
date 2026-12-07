@@ -1,5 +1,6 @@
 #pragma once
 
+#include "processor/midi_mirror.h"
 #include "processor/session.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
@@ -40,12 +41,15 @@ public:
     const juce::String getProgramName(int) override { return {}; }
     void changeProgramName(int, const juce::String&) override {}
 
+    // The parameters, the session's take (FLAC) and its settings, behind a version tag. Restoring queues the take for
+    // the worker and returns at once; corrupt, truncated or unknown state restores the session to Empty.
     void getStateInformation(juce::MemoryBlock& destData) override;
     void setStateInformation(const void* data, int sizeInBytes) override;
 
 private:
     juce::AudioProcessorValueTreeState apvts;
-    Session sessionImpl; // after apvts: reads its dial parameter
+    Session sessionImpl;                    // after apvts: reads its parameters
+    std::unique_ptr<MidiMirror> midiMirror; // the Standalone's virtual MIDI port, where the OS has them
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Processor)
 };
