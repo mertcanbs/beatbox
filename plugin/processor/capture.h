@@ -28,6 +28,10 @@ public:
 
     void start() noexcept;
     void stop() noexcept;
+    bool stopPending() const noexcept { return stopRequest.load(std::memory_order_relaxed); }
+    // Gives up on a take whose audio stopped flowing: a start not yet seen is dropped; a take already begun ends at the
+    // audio thread's next block, through the pending stop.
+    void abandon() noexcept { startRequest.store(false, std::memory_order_relaxed); }
 
     void process(const float* const* input, int channels, int samples, juce::AudioPlayHead* playHead) noexcept;
 

@@ -5,6 +5,12 @@
 
 #include <beatbox/engine.h>
 
+#if JucePlugin_Build_Standalone
+#include <juce_audio_utils/juce_audio_utils.h>
+// Needs juce_audio_utils first.
+#include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
+#endif
+
 namespace beatbox {
 
 namespace {
@@ -24,8 +30,12 @@ Processor::Processor(Engine engine)
       sessionImpl(std::move(engine), *apvts.getRawParameterValue(param::dial.getParamID()),
                   *apvts.getRawParameterValue(param::preview.getParamID()),
                   *apvts.getRawParameterValue(param::previewLevel.getParamID())) {
-    if (wrapperType == wrapperType_Standalone)
+    // The Standalone plays through the computer's own speakers: passing the microphone on would feed back. Only the
+    // preview kit and the audition are heard there.
+    if (wrapperType == wrapperType_Standalone) {
+        sessionImpl.setMonitoring(false);
         midiMirror = MidiMirror::openVirtualPort(JucePlugin_Name);
+    }
 }
 
 Processor::~Processor() = default;
@@ -54,7 +64,17 @@ void Processor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&
         midiMirror->push(midi, getSampleRate());
 }
 
-juce::AudioProcessorEditor* Processor::createEditor() { return new Editor(*this); }
+juce::AudioProcessorEditor* Processor::createEditor() {
+#if JucePlugin_Build_Standalone
+    // JUCE's Standalone mutes the input of an effect by default against feedback, so the first take would be silent,
+    // and offers to unmute in a banner. Nothing feeds back here (see the constructor). The window asks for the editor
+    // after the device is open and before it decides on the banner, so unmuting here also keeps the banner away.
+    if (wrapperType == wrapperType_Standalone)
+        if (auto* holder = juce::StandalonePluginHolder::getInstance())
+            holder->getMuteInputValue().setValue(false);
+#endif
+    return new Editor(*this);
+}
 
 // Layout: magic, version, the parameters as XML text, then the session (processor/saved.h).
 void Processor::getStateInformation(juce::MemoryBlock& destData) {

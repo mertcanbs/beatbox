@@ -225,6 +225,26 @@ TEST_CASE("a stop before the audio thread saw the start returns to Empty") {
     CHECK(h.session().snapshot() == nullptr);
 }
 
+TEST_CASE("a stop with no audio flowing returns to where it was") {
+    PluginHarness h;
+    h.session().startRecording();
+    h.session().stopRecording();
+    REQUIRE(waitFor([&] { return h.session().state() == State::Empty; }, 5));
+    // Audio that comes back later does not start the abandoned take.
+    h.playSilence(0.1);
+    CHECK(h.session().state() == State::Empty);
+
+    recordClearTake(h);
+    h.session().startRecording();
+    h.play(test::clearTake(h.sampleRate()));
+    h.session().stopRecording(); // the device stops mid-take: the stop is never seen
+    REQUIRE(waitFor([&] { return h.session().state() == State::Ready; }, 5));
+    const auto before = h.session().snapshot();
+    h.playSilence(0.05); // back again: the take begun ends and is analysed
+    REQUIRE(waitFor([&] { return h.session().snapshot() != before && h.session().state() == State::Ready; }));
+    CHECK(h.allocations() == 0);
+}
+
 TEST_CASE("a sample rate change mid-take hands the take over") {
     PluginHarness h;
     const auto take = test::clearTake(h.sampleRate());
